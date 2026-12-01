@@ -61,12 +61,12 @@ const filtered = computed(() => {
 <template>
   <div class="space-y-5">
     <!-- Page header -->
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <h1 class="text-xl font-bold text-gray-900">Surat Keluar</h1>
-        <p class="text-sm text-gray-500 mt-0.5">Kelola semua surat keluar universitas</p>
+        <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Kelola semua surat keluar universitas</p>
       </div>
-      <RouterLink to="/surat-keluar/buat" class="btn-primary">
+      <RouterLink to="/surat-keluar/buat" class="btn-primary w-full sm:w-auto">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
         </svg>
@@ -75,14 +75,14 @@ const filtered = computed(() => {
     </div>
 
     <!-- Filters -->
-    <div class="card py-3 flex flex-wrap gap-3">
+    <div class="card py-3 flex flex-col sm:flex-row flex-wrap gap-2.5 sm:gap-3">
       <input
         v-model="search"
         type="text"
         placeholder="Cari nomor / perihal surat..."
-        class="form-input max-w-xs"
+        class="form-input sm:max-w-xs"
       />
-      <select v-model="filterStatus" class="form-select w-auto">
+      <select v-model="filterStatus" class="form-select sm:w-auto">
         <option value="">Semua Status</option>
         <option value="need_verifikasi">! Butuh Verifikasi Saya</option>
         <option value="need_tte">! Butuh Pengesahan / TTE Saya</option>
@@ -96,9 +96,47 @@ const filtered = computed(() => {
       </button>
     </div>
 
-    <!-- Table -->
+    <!-- Mobile Card View (< md) + Desktop Table (md+) -->
     <div class="card p-0 overflow-hidden">
-      <div class="overflow-x-auto">
+      <div class="md:hidden divide-y divide-gray-100">
+        <div v-if="!filtered.length" class="text-center py-10 text-gray-400 text-sm">
+          Tidak ada dokumen ditemukan.
+        </div>
+        <div v-for="doc in filtered" :key="'m-' + doc.id" class="p-4 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <span v-if="doc.nomorSurat" class="font-mono text-xs font-semibold text-primary-900 dark:text-gold-400 break-all">
+              {{ doc.nomorSurat }}
+            </span>
+            <span v-else class="text-xs text-gray-400 italic">Belum dinomori</span>
+            <StatusBadge
+              :status="docStore.getStatusInfo(doc.status).color"
+              :label="docStore.getStatusInfo(doc.status).label"
+            />
+          </div>
+          <div>
+            <p class="font-semibold text-sm text-gray-900 line-clamp-2">{{ doc.judul }}</p>
+            <p v-if="doc.perihal" class="text-xs text-gray-500 line-clamp-1 mt-0.5">{{ doc.perihal }}</p>
+          </div>
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+            <div class="flex items-center gap-2 text-xs text-gray-500">
+              <span class="bg-primary-50 text-primary-800 px-2 py-0.5 rounded font-medium uppercase">{{ doc.unitId }}</span>
+              <span>{{ new Date(doc.createdAt).toLocaleDateString('id-ID', { day:'2-digit', month:'short', year:'numeric' }) }}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <RouterLink :to="`/surat-keluar/${doc.id}`" class="btn-secondary btn-sm text-xs py-1 px-2.5">Detail</RouterLink>
+              <button
+                v-if="auth.isAdmin || auth.currentUser?.id === doc.createdBy"
+                @click="deleteDoc(doc.id)"
+                class="btn-danger btn-sm text-xs py-1 px-2.5"
+              >
+                Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full">
           <thead>
             <tr>

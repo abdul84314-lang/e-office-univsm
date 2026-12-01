@@ -40,12 +40,12 @@ function getZoneLabel(zoneId) {
 
 <template>
   <div class="space-y-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <h1 class="text-xl font-bold text-gray-900">Surat Perintah Perjalanan Dinas (SPPD)</h1>
-        <p class="text-sm text-gray-500 mt-0.5">Pengajuan dan pengelolaan perjalanan dinas</p>
+        <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Pengajuan dan pengelolaan perjalanan dinas</p>
       </div>
-      <RouterLink to="/sppd/buat" class="btn-primary">
+      <RouterLink to="/sppd/buat" class="btn-primary w-full sm:w-auto">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
         </svg>
@@ -54,7 +54,49 @@ function getZoneLabel(zoneId) {
     </div>
 
     <div class="card p-0 overflow-hidden">
-      <div class="overflow-x-auto">
+      <!-- Mobile Card View (< md) -->
+      <div class="md:hidden divide-y divide-gray-100">
+        <div v-if="!sppdStore.sortedList.length" class="text-center py-10 text-gray-400 text-sm">
+          Belum ada SPPD.
+        </div>
+        <div v-for="sppd in sppdStore.sortedList" :key="'m-' + sppd.id" class="p-4 space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <span class="font-mono text-xs font-semibold text-primary-900 dark:text-gold-400 break-all">
+              {{ sppd.nomorSurat }}
+            </span>
+            <span :class="[
+              'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border shrink-0',
+              sppd.status === 'approved' ? 'bg-green-50 text-green-800 border-green-300' :
+              sppd.status === 'rejected' ? 'bg-red-50 text-red-800 border-red-300' :
+                                           'bg-gray-100 text-gray-700 border-gray-300',
+            ]">
+              {{ statusLabel[sppd.status] ?? sppd.status }}
+            </span>
+          </div>
+
+          <div>
+            <p class="font-semibold text-sm text-gray-900">
+              {{ sppd.travelers?.[0]?.nama || sppd.nama }}
+              <span v-if="sppd.travelers?.length > 1" class="text-xs text-blue-600 font-normal">(+{{ sppd.travelers.length - 1 }} pengikut)</span>
+            </p>
+            <p class="text-xs text-gray-500 mt-0.5">{{ sppd.tujuan }} &bull; {{ sppd.jumlahHari }} Hari</p>
+          </div>
+
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+            <span class="text-sm font-bold text-primary-900 dark:text-gold-400">
+              {{ formatRp(sppdStore.getCalc(sppd).totalPagu) }}
+            </span>
+            <div class="flex items-center gap-1.5">
+              <RouterLink :to="`/sppd/${sppd.id}`" class="btn-secondary btn-sm text-xs py-1 px-2.5">Lihat</RouterLink>
+              <RouterLink v-if="canManage(sppd)" :to="`/sppd/${sppd.id}/edit`" class="btn-secondary btn-sm text-xs py-1 px-2.5">Edit</RouterLink>
+              <button v-if="canManage(sppd)" @click="deleteDoc(sppd.id)" class="btn-danger btn-sm text-xs py-1 px-2.5">Hapus</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Table (md+) -->
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full">
           <thead>
             <tr>

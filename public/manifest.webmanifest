@@ -1,0 +1,27 @@
+{
+  "name": "E-Office Universitas Sapta Mandiri",
+  "short_name": "E-Office UNIVSM",
+  "description": "Sistem Persuratan Digital, Lembar Disposisi, TTE BSrE & SPPD Universitas Sapta Mandiri",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1E3A8A",
+  "theme_color": "#1E3A8A",
+  "lang": "id",
+  "categories": ["business", "productivity", "education"],
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

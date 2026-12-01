@@ -64,16 +64,30 @@ const pejabatBerwenang = computed(() => {
 <template>
   <div class="space-y-5 max-w-4xl mx-auto print:max-w-none print:w-full print:m-0 print:space-y-0">
     <!-- Header / Actions (No Print) -->
-    <div class="flex items-center gap-4 print:hidden">
+    <div class="flex flex-wrap items-center gap-3 print:hidden">
       <button class="btn-secondary btn-sm" @click="router.back()">Kembali</button>
-      <div class="flex-1">
-        <h1 class="text-xl font-bold text-gray-900">Detail SPPD</h1>
-        <p class="text-sm text-gray-500 mt-0.5 font-mono">{{ sppd?.nomorSurat ?? props.id }}</p>
+      <div class="flex-1 min-w-[160px] flex flex-wrap items-center gap-2">
+        <div>
+          <h1 class="text-xl font-bold text-gray-900">Detail SPPD</h1>
+          <p class="text-xs sm:text-sm text-gray-500 mt-0.5 font-mono">{{ sppd?.nomorSurat ?? props.id }}</p>
+        </div>
+        <span v-if="sppd" :class="[
+          'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border',
+          sppd.status === 'approved' ? 'bg-green-50 text-green-800 border-green-300' :
+          sppd.status === 'rejected' ? 'bg-red-50 text-red-800 border-red-300' :
+                                       'bg-gray-100 text-gray-700 border-gray-300',
+        ]">
+          {{ sppd.status === 'approved' ? 'Disetujui' : sppd.status === 'rejected' ? 'Ditolak' : 'Draft' }}
+        </span>
       </div>
-      <button class="btn-primary btn-sm" @click="handlePrint">Cetak SPPD</button>
+      <div class="flex flex-wrap items-center gap-2" v-if="sppd">
+        <button v-if="sppd.status === 'draft' && canApprove" class="btn-danger btn-sm" @click="rejectSppd">Tolak</button>
+        <button v-if="sppd.status === 'draft' && canApprove" class="btn-primary bg-green-600 hover:bg-green-700 border-none btn-sm" @click="approveSppd">Setujui</button>
+        <button class="btn-primary btn-sm" @click="handlePrint">Cetak SPPD</button>
+      </div>
     </div>
 
-    <div v-if="sppd && calc" class="card print:shadow-none print:border-0 bg-white">
+    <div v-if="sppd && calc" class="card paper-sheet print:shadow-none print:border-0 bg-white overflow-x-auto">
       <!-- KOP Surat -->
       <DocumentKop :unit-id="sppd.unitId" :is-internal="false" />
 

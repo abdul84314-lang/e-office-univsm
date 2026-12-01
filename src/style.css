@@ -6,52 +6,84 @@
 
 @layer base {
   html {
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
   }
+
+  /* Tipografi adaptif per Sistem Operasi (iOS, macOS, Android, Windows, Linux) */
+  html.os-ios,
+  html.os-macos {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+  }
+  html.os-android {
+    font-family: 'Roboto', 'Inter', system-ui, sans-serif;
+  }
+  html.os-windows {
+    font-family: 'Segoe UI', 'Inter', system-ui, sans-serif;
+  }
+  html.os-linux {
+    font-family: 'Ubuntu', 'Cantarell', 'Inter', system-ui, sans-serif;
+  }
+
   body {
-    @apply bg-gray-50 text-gray-900;
+    @apply bg-gray-50 text-gray-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200;
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Safe-area helpers untuk notch / Dynamic Island iPhone & bar navigasi Android */
+.pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+/* Mencegah auto-zoom di iOS Safari ketika mengetik input form */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center gap-2 px-4 py-2 bg-primary-900 text-white font-medium rounded-lg hover:bg-primary-800 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-primary-900 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] bg-primary-900 text-white font-medium rounded-lg hover:bg-primary-800 active:scale-[0.98] transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-primary-900 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed dark:bg-primary-600 dark:hover:bg-primary-500 dark:focus:ring-offset-slate-900;
   }
   .btn-secondary {
-    @apply inline-flex items-center gap-2 px-4 py-2 bg-white text-primary-900 border border-primary-200 font-medium rounded-lg hover:bg-primary-50 transition-colors duration-200;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] bg-white text-primary-900 border border-primary-200 font-medium rounded-lg hover:bg-primary-50 active:scale-[0.98] transition-all duration-150 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700 dark:hover:bg-slate-700;
   }
   .btn-gold {
-    @apply inline-flex items-center gap-2 px-4 py-2 bg-gold-600 text-white font-medium rounded-lg hover:bg-gold-700 transition-colors duration-200;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] bg-gold-600 text-white font-medium rounded-lg hover:bg-gold-700 active:scale-[0.98] transition-all duration-150;
   }
   .btn-danger {
-    @apply inline-flex items-center gap-2 px-4 py-2 bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 transition-colors duration-200;
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] bg-red-600 text-white font-medium rounded-lg hover:bg-red-700 active:scale-[0.98] transition-all duration-150;
   }
   .btn-sm {
-    @apply px-3 py-1.5 text-sm;
+    @apply px-3 py-1.5 text-sm min-h-[36px];
   }
   .card {
-    @apply bg-white rounded-lg shadow-card border border-gray-100 p-6;
+    @apply bg-white rounded-xl shadow-card border border-gray-100 p-4 sm:p-6 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100;
   }
   .form-label {
-    @apply block text-sm font-medium text-gray-700 mb-1;
+    @apply block text-sm font-medium text-gray-700 mb-1 dark:text-slate-300;
   }
   .form-input {
-    @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-900 focus:border-transparent transition-colors text-sm;
+    @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-900 focus:border-transparent transition-colors text-sm bg-white text-gray-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:placeholder-slate-400 dark:focus:ring-primary-500;
   }
   .form-select {
-    @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-900 focus:border-transparent transition-colors text-sm bg-white;
+    @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-900 focus:border-transparent transition-colors text-sm bg-white text-gray-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:focus:ring-primary-500;
   }
   .form-textarea {
-    @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-900 focus:border-transparent transition-colors text-sm resize-y;
+    @apply w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-900 focus:border-transparent transition-colors text-sm resize-y bg-white text-gray-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:placeholder-slate-400 dark:focus:ring-primary-500;
   }
   .table-header {
-    @apply bg-primary-900 text-white text-xs font-semibold uppercase tracking-wider px-4 py-3 text-left;
+    @apply bg-primary-900 text-white text-xs font-semibold uppercase tracking-wider px-4 py-3 text-left dark:bg-slate-800 dark:text-slate-200;
   }
   .table-cell {
-    @apply px-4 py-3 text-sm text-gray-800 border-b border-gray-100;
+    @apply px-4 py-3 text-sm text-gray-800 border-b border-gray-100 dark:text-slate-200 dark:border-slate-800;
   }
   .nav-link {
-    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors duration-200;
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors duration-150 min-h-[42px];
   }
   .nav-link-active {
     @apply bg-primary-800 text-white;
@@ -61,10 +93,93 @@
   }
 }
 
+/* ============================================================================
+   GLOBAL DARK MODE POLISH (Otomatis merapikan seluruh halaman & modal,
+   kecuali .paper-sheet yang tetap kertas putih resmi untuk surat/disposisi/SPPD)
+   ============================================================================ */
+html.dark .bg-white:not(.paper-sheet):not(.paper-sheet *) {
+  background-color: #0f172a;
+}
+html.dark .bg-gray-50:not(.paper-sheet):not(.paper-sheet *),
+html.dark .bg-gray-100:not(.paper-sheet):not(.paper-sheet *) {
+  background-color: #1e293b;
+}
+html.dark .text-gray-900:not(.paper-sheet):not(.paper-sheet *),
+html.dark .text-gray-800:not(.paper-sheet):not(.paper-sheet *) {
+  color: #f1f5f9;
+}
+html.dark .text-gray-700:not(.paper-sheet):not(.paper-sheet *),
+html.dark .text-gray-600:not(.paper-sheet):not(.paper-sheet *) {
+  color: #cbd5e1;
+}
+html.dark .text-gray-500:not(.paper-sheet):not(.paper-sheet *) {
+  color: #94a3b8;
+}
+html.dark .border-gray-100:not(.paper-sheet):not(.paper-sheet *),
+html.dark .border-gray-200:not(.paper-sheet):not(.paper-sheet *),
+html.dark .border-gray-300:not(.paper-sheet):not(.paper-sheet *) {
+  border-color: #334155;
+}
+html.dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #334155;
+}
+html.dark .hover\:bg-gray-50:hover:not(.paper-sheet):not(.paper-sheet *) {
+  background-color: #1e293b;
+}
+html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50 {
+  background-color: rgba(6, 78, 59, 0.35);
+}
+html.dark .border-emerald-200,
+html.dark .border-emerald-100 {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+html.dark .text-emerald-950,
+html.dark .text-emerald-900,
+html.dark .text-emerald-800 {
+  color: #a7f3d0;
+}
+html.dark .bg-primary-50,
+html.dark .bg-blue-50 {
+  background-color: rgba(30, 58, 138, 0.35);
+}
+html.dark .border-primary-200,
+html.dark .border-blue-200 {
+  border-color: rgba(96, 165, 250, 0.35);
+}
+html.dark .text-primary-900:not(.paper-sheet):not(.paper-sheet *),
+html.dark .text-blue-900:not(.paper-sheet):not(.paper-sheet *),
+html.dark .text-blue-800:not(.paper-sheet):not(.paper-sheet *) {
+  color: #bfdbfe;
+}
+html.dark .bg-green-50 {
+  background-color: rgba(20, 83, 45, 0.35);
+}
+html.dark .text-green-900,
+html.dark .text-green-800,
+html.dark .text-green-700 {
+  color: #bbf7d0;
+}
+html.dark .bg-amber-50,
+html.dark .bg-yellow-50 {
+  background-color: rgba(120, 53, 15, 0.35);
+}
+html.dark .text-amber-900,
+html.dark .text-amber-800,
+html.dark .text-amber-700 {
+  color: #fde68a;
+}
+
+/* Dokumen resmi (KOP, Lembar Disposisi, SPPD, Preview Surat) selalu tetap kertas putih + tinta hitam */
+.paper-sheet {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
 /* Print styles for KOP Surat */
 @media print {
   .no-print { display: none !important; }
   .print-only { display: block !important; }
-  body { background: white; }
-  .card { box-shadow: none; border: none; }
+  html, body { background: white !important; color: black !important; }
+  .card { box-shadow: none !important; border: none !important; background: white !important; color: black !important; }
 }

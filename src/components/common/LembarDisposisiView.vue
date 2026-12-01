@@ -44,7 +44,7 @@ const initials = computed(() => {
 
 <template>
   <div
-    class="bg-white text-black p-6 sm:p-8 border border-gray-300 shadow-sm print:shadow-none print:border-0 print:p-0"
+    class="paper-sheet bg-white text-black p-4 sm:p-8 border border-gray-300 shadow-sm rounded-lg print:shadow-none print:border-0 print:p-0"
     style="font-family: 'Times New Roman', Times, serif;"
   >
     <!-- KOP Resmi Universitas Sapta Mandiri -->

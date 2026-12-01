@@ -656,8 +656,15 @@ function printDisposisi() {
           </div>
         </div>
 
-        <div v-if="previewUrl" class="w-full h-[600px] border border-gray-200 rounded-lg overflow-hidden">
-          <iframe :src="previewUrl" class="w-full h-full border-0"></iframe>
+        <div v-if="previewUrl" class="space-y-2">
+          <div class="flex justify-end">
+            <a :href="previewUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm text-xs">
+              Buka PDF Layar Penuh
+            </a>
+          </div>
+          <div class="w-full h-[420px] sm:h-[600px] border border-gray-200 rounded-lg overflow-hidden">
+            <iframe :src="previewUrl" class="w-full h-full border-0"></iframe>
+          </div>
         </div>
         <div v-else class="border-t border-gray-100 pt-4">
           <h3 class="font-semibold text-gray-800 text-sm mb-2">File Terlampir</h3>

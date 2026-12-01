@@ -1,16 +1,17 @@
 <script setup>
+import { computed } from 'vue'
 import { DOCUMENT_STATUSES } from '../../stores/documents.js'
 
 const props = defineProps({
   currentStatus: { type: String, required: true },
 })
 
-const stepIndex = (key) => DOCUMENT_STATUSES.findIndex(s => s.key === key)
-const current = stepIndex(props.currentStatus)
+const current = computed(() => DOCUMENT_STATUSES.findIndex(s => s.key === props.currentStatus))
 </script>
 
 <template>
-  <div class="flex items-center w-full overflow-x-auto py-2">
+  <div class="w-full overflow-x-auto py-2">
+    <div class="flex items-center min-w-[440px]">
     <template v-for="(step, i) in DOCUMENT_STATUSES" :key="step.key">
       <!-- Step circle -->
       <div class="flex flex-col items-center shrink-0">
@@ -38,8 +39,9 @@ const current = stepIndex(props.currentStatus)
       <!-- Connector line -->
       <div
         v-if="i < DOCUMENT_STATUSES.length - 1"
-        :class="['flex-1 h-0.5 mx-1 rounded transition-all', i < current ? 'bg-green-400' : 'bg-gray-200']"
+        :class="['flex-1 h-0.5 mx-1 rounded transition-all', i < current ? 'bg-green-400' : 'bg-gray-200 dark:bg-slate-700']"
       />
     </template>
+    </div>
   </div>
 </template>

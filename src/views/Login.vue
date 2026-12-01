@@ -2,9 +2,11 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
+import { usePlatform } from '../composables/usePlatform.js'
 
 const auth = useAuthStore()
 const router = useRouter()
+const platform = usePlatform()
 
 const email = ref('')
 const password = ref('')
@@ -29,7 +31,25 @@ async function handleLogin() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-primary-900 flex">
+  <div class="min-h-[100dvh] bg-primary-900 dark:bg-slate-950 flex relative">
+    <!-- Quick Theme Toggle di Pojok Kanan Atas -->
+    <div class="fixed top-3 right-3 pt-safe z-20 flex items-center gap-2">
+      <button
+        v-if="platform.canInstallPwa.value"
+        type="button"
+        class="px-3 py-1.5 rounded-full bg-gold-500 text-primary-950 text-xs font-bold shadow-sm hover:bg-gold-600 transition-colors"
+        @click="platform.triggerInstallPwa()"
+      >
+        Install App
+      </button>
+      <button
+        type="button"
+        class="px-3 py-1.5 rounded-full bg-white/90 dark:bg-slate-800/90 text-gray-700 dark:text-slate-200 border border-gray-200 dark:border-slate-700 text-xs font-medium shadow-sm"
+        @click="platform.cycleThemeMode()"
+      >
+        {{ platform.themeLabel.value }}
+      </button>
+    </div>
     <!-- Left panel — branding -->
     <div class="hidden lg:flex lg:w-1/2 flex-col items-center justify-center p-12 relative overflow-hidden">
       <!-- Background pattern -->
@@ -53,12 +73,13 @@ async function handleLogin() {
     </div>
 
     <!-- Right panel — login form -->
-    <div class="w-full lg:w-1/2 flex items-center justify-center p-8 bg-gray-50">
+    <div class="w-full lg:w-1/2 flex items-center justify-center p-5 sm:p-8 pt-16 sm:pt-8 pb-safe bg-gray-50 dark:bg-slate-950">
       <div class="w-full max-w-md">
         <!-- Mobile logo -->
-        <div class="lg:hidden text-center mb-8">
+        <div class="lg:hidden text-center mb-6">
           <img src="/logo.png" alt="Logo UNIVSM" class="w-20 h-20 mx-auto mb-3" />
-          <h1 class="text-2xl font-extrabold text-primary-900">E-Office UNIVSM</h1>
+          <h1 class="text-2xl font-extrabold text-primary-900 dark:text-white">E-Office UNIVSM</h1>
+          <p class="text-xs text-gray-500 dark:text-slate-400 mt-0.5">Multiplatform &bull; {{ platform.osLabel.value }}</p>
         </div>
 
         <div class="card">

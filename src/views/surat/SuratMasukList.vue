@@ -75,12 +75,12 @@ const filtered = computed(() => {
 <template>
   <div class="space-y-5">
     <!-- Page header -->
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <h1 class="text-xl font-bold text-gray-900">Surat Masuk & Disposisi</h1>
-        <p class="text-sm text-gray-500 mt-0.5">Kelola penerimaan surat masuk, lembar disposisi digital, dan distribusi notifikasi Email/WA</p>
+        <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Kelola penerimaan surat masuk, lembar disposisi digital, dan distribusi notifikasi Email/WA</p>
       </div>
-      <RouterLink v-if="auth.isAdmin || auth.isUnitAdmin" to="/surat-masuk/buat" class="btn-primary">
+      <RouterLink v-if="auth.isAdmin || auth.isUnitAdmin" to="/surat-masuk/buat" class="btn-primary w-full sm:w-auto">
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
         </svg>
@@ -89,14 +89,14 @@ const filtered = computed(() => {
     </div>
 
     <!-- Filters -->
-    <div class="card py-3 flex flex-wrap gap-3">
+    <div class="card py-3 flex flex-col sm:flex-row flex-wrap gap-2.5 sm:gap-3">
       <input
         v-model="search"
         type="text"
         placeholder="Cari asal surat / nomor / agenda / perihal..."
-        class="form-input max-w-xs"
+        class="form-input sm:max-w-xs"
       />
-      <select v-model="filterStatus" class="form-select w-auto">
+      <select v-model="filterStatus" class="form-select sm:w-auto">
         <option value="">Semua Status</option>
         <option value="action_needed">! Butuh Disposisi / Tindak Lanjut Saya</option>
         <option v-for="s in smStore.SURAT_MASUK_STATUSES" :key="s.key" :value="s.key">
@@ -108,9 +108,52 @@ const filtered = computed(() => {
       </button>
     </div>
 
-    <!-- Table -->
+    <!-- Mobile Card View (< md) + Desktop Table (md+) -->
     <div class="card p-0 overflow-hidden">
-      <div class="overflow-x-auto">
+      <div class="md:hidden divide-y divide-gray-100">
+        <div v-if="!filtered.length" class="text-center py-10 text-gray-400 text-sm">
+          Tidak ada dokumen ditemukan.
+        </div>
+        <div v-for="doc in filtered" :key="'m-' + doc.id" class="p-4 space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-bold text-sm text-gray-900 truncate">{{ doc.asalSurat }}</p>
+              <p class="font-mono text-xs text-gray-500 truncate">{{ doc.nomorSuratAsal }}</p>
+              <p v-if="doc.nomorAgenda" class="font-mono text-[11px] text-primary-700 dark:text-gold-400">Agenda: {{ doc.nomorAgenda }}</p>
+            </div>
+            <StatusBadge
+              :status="smStore.getStatusInfo(doc.status).color"
+              :label="smStore.getStatusInfo(doc.status).label"
+            />
+          </div>
+
+          <p class="text-sm text-gray-800 line-clamp-2">{{ doc.perihal }}</p>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+            <span
+              class="px-2 py-0.5 rounded font-semibold"
+              :class="doc.sifatSurat === 'sangat_segera' ? 'bg-red-100 text-red-800' : doc.sifatSurat === 'rahasia' ? 'bg-purple-100 text-purple-800' : 'bg-blue-50 text-blue-700'"
+            >
+              {{ getSifatLabel(doc.sifatSurat) }}
+            </span>
+            <span class="truncate max-w-[180px]" v-if="doc.disposisi">
+              Ke: <strong class="text-primary-700 dark:text-gold-400">{{ formatDisposisiRecipients(doc) }}</strong>
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between pt-2 border-t border-gray-100">
+            <span class="text-xs text-gray-400">
+              {{ doc.tanggalSurat ? new Date(doc.tanggalSurat).toLocaleDateString('id-ID', { day:'2-digit', month:'short', year:'numeric' }) : '-' }}
+            </span>
+            <div class="flex items-center gap-2">
+              <RouterLink :to="`/surat-masuk/${doc.id}`" class="btn-secondary btn-sm text-xs py-1 px-2.5">Lihat / Disposisi</RouterLink>
+              <button v-if="auth.isAdmin" @click="deleteDoc(doc.id)" class="btn-danger btn-sm text-xs py-1 px-2.5">Hapus</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full">
           <thead>
             <tr>

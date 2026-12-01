@@ -165,9 +165,16 @@ function handlePrint() {
         </div>
 
         <!-- Isi Surat / Preview PDF -->
-        <div class="card bg-white print:shadow-none print:border-0">
-          <div v-if="fileUrl && (doc.isManual || doc.tteMethod === 'bsre_external' || doc.tteMethod === 'bsre_api')" class="w-full h-[800px]">
-            <iframe :src="fileUrl" class="w-full h-full border-0"></iframe>
+        <div class="card paper-sheet bg-white print:shadow-none print:border-0">
+          <div v-if="fileUrl && (doc.isManual || doc.tteMethod === 'bsre_external' || doc.tteMethod === 'bsre_api')" class="space-y-2">
+            <div class="flex justify-end print:hidden">
+              <a :href="fileUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm text-xs">
+                Buka PDF Layar Penuh
+              </a>
+            </div>
+            <div class="w-full h-[450px] sm:h-[800px]">
+              <iframe :src="fileUrl" class="w-full h-full border-0"></iframe>
+            </div>
           </div>
           <div v-else>
             <DocumentKop :unit-id="doc.unitId" :is-internal="doc.sifatTujuan === 'internal'" />

@@ -58,19 +58,39 @@ function deleteUser(id) {
 
 <template>
   <div class="space-y-5">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div>
         <h1 class="text-xl font-bold text-gray-900">Manajemen Pengguna</h1>
-        <p class="text-sm text-gray-500 mt-0.5">Tambah, edit, dan kelola hak akses user sistem.</p>
+        <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Tambah, edit, dan kelola hak akses user sistem.</p>
       </div>
-      <button class="btn-primary" @click="openAddModal">
-        ➕ Tambah User
+      <button class="btn-primary w-full sm:w-auto" @click="openAddModal">
+        + Tambah User
       </button>
     </div>
 
-    <!-- Table -->
+    <!-- Mobile Card View + Desktop Table -->
     <div class="card p-0 overflow-hidden">
-      <div class="overflow-x-auto">
+      <div class="md:hidden divide-y divide-gray-100">
+        <div v-for="user in auth.users" :key="'m-' + user.id" class="p-4 space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-semibold text-sm text-gray-900 truncate">{{ user.name }}</p>
+              <p class="text-xs text-gray-500 truncate">{{ user.jabatan }} ({{ user.unitId?.toUpperCase() }})</p>
+            </div>
+            <span v-if="user.role === 'super_admin'" class="px-2 py-0.5 rounded text-xs font-semibold bg-purple-100 text-purple-700 shrink-0">Super Admin</span>
+            <span v-else-if="user.role === 'admin'" class="px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-700 shrink-0">Admin</span>
+            <span v-else-if="user.role === 'pimpinan'" class="px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-700 shrink-0">Pimpinan</span>
+            <span v-else class="px-2 py-0.5 rounded text-xs font-semibold bg-gray-100 text-gray-700 shrink-0">User</span>
+          </div>
+          <p class="text-xs text-gray-500 break-all">{{ user.email }} &bull; WA: {{ user.phone || '-' }}</p>
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button class="btn-secondary btn-sm text-xs py-1 px-2.5" @click="openEditModal(user)">Edit</button>
+            <button v-if="user.id !== auth.currentUser?.id" class="btn-danger btn-sm text-xs py-1 px-2.5" @click="deleteUser(user.id)">Hapus</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full">
           <thead>
             <tr>
@@ -110,11 +130,11 @@ function deleteUser(id) {
 
     <!-- Modal Form -->
     <Teleport to="body">
-      <div v-if="showModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-        <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl p-6">
+      <div v-if="showModal" class="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-xl shadow-2xl w-full max-w-2xl max-h-[90dvh] overflow-y-auto p-5 sm:p-6">
           <h3 class="font-bold text-gray-900 text-lg mb-4">{{ editingUser ? 'Edit User' : 'Tambah User Baru' }}</h3>
           
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
             <div>
               <label class="form-label">Nama Lengkap</label>
               <input v-model="form.name" type="text" class="form-input" />

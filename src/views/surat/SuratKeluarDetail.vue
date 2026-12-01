@@ -992,13 +992,20 @@ const tteBadgeLabel = computed(() => {
       </div>
 
       <!-- Preview Section -->
-      <div class="card bg-white print:shadow-none print:border-0 relative">
-        <div v-if="doc?.status !== 'selesai' && !isCreateRoute" class="absolute inset-0 pointer-events-none flex items-center justify-center opacity-5 print:hidden z-10">
-          <h1 class="text-8xl font-black rotate-[-30deg] text-gray-900">{{ doc?.status?.toUpperCase() }}</h1>
+      <div class="card paper-sheet bg-white print:shadow-none print:border-0 relative">
+        <div v-if="doc?.status !== 'selesai' && !isCreateRoute" class="absolute inset-0 pointer-events-none flex items-center justify-center opacity-5 print:hidden z-10 overflow-hidden">
+          <h1 class="text-5xl sm:text-8xl font-black rotate-[-30deg] text-gray-900">{{ doc?.status?.toUpperCase() }}</h1>
         </div>
 
-        <div v-if="manualFileUrl && (form.isManual || doc?.tteMethod === 'bsre_external' || doc?.tteMethod === 'bsre_api')" class="w-full h-[800px]">
-          <iframe :src="manualFileUrl" class="w-full h-full border-0"></iframe>
+        <div v-if="manualFileUrl && (form.isManual || doc?.tteMethod === 'bsre_external' || doc?.tteMethod === 'bsre_api')" class="space-y-2">
+          <div class="flex justify-end no-print">
+            <a :href="manualFileUrl" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-sm text-xs">
+              Buka PDF Layar Penuh
+            </a>
+          </div>
+          <div class="w-full h-[450px] sm:h-[800px]">
+            <iframe :src="manualFileUrl" class="w-full h-full border-0"></iframe>
+          </div>
         </div>
 
         <div v-else-if="!form.isManual">

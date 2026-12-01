@@ -191,7 +191,7 @@ const handleSubmit = async () => {
         <div class="card space-y-4">
           <h2 class="font-semibold text-gray-800 border-b pb-2">Detail Perjalanan</h2>
 
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="form-label">Kota / Daerah Tujuan</label>
               <input v-model="form.tujuan" type="text" class="form-input" placeholder="Contoh: Jakarta" />
