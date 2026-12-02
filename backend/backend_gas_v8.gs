@@ -898,28 +898,16 @@ function handleLogin(data) {
 
   const sheet = ensureSheet('Users');
   const rows = sheet.getDataRange().getValues();
-  const isLegacyFormat =
+  const hasLegacyHeader =
     rows.length > 1 &&
     String(rows[0][2] || '').trim().toLowerCase() === 'email' &&
     String(rows[0][3] || '').trim().toLowerCase() === 'password';
 
   for (let i = 1; i < rows.length; i++) {
-    if (isLegacyFormat) {
-      if (String(rows[i][2] || '').trim().toLowerCase() === email) {
-        const check = verifyPassword(password, rows[i][3]);
-        if (check.match) {
-          cache.remove(failKey);
-          const user = {
-            id: rows[i][0], name: rows[i][1], email: rows[i][2],
-            nik: rows[i][4], nidn: rows[i][5], phone: rows[i][6],
-            role: rows[i][7], unitId: rows[i][8], sppdRole: rows[i][9] || 'user'
-          };
-          const token = createSession(user);
-          logAudit('LOGIN_OK', email, 'Login berhasil (legacy)');
-          return jsonResponse({ success: true, user: user, token: token });
-        }
-      }
-    } else {
+    const colC = unsanitizeJsonCell(rows[i][2]).trim();
+    const isJsonRow = colC.charAt(0) === '{';
+
+    if (isJsonRow) {
       let user = null;
       try {
         const fullJsonStr =
@@ -929,7 +917,6 @@ function handleLogin(data) {
           String(rows[i][5] || '') +
           String(rows[i][6] || '') +
           String(rows[i][7] || '');
-        if (!fullJsonStr.trim()) continue;
         user = JSON.parse(fullJsonStr);
       } catch (parseErr) {
         console.error('Users baris ' + (i + 1) + ' gagal parse JSON:', parseErr);
@@ -959,6 +946,21 @@ function handleLogin(data) {
           const token = createSession(safeUser);
           logAudit('LOGIN_OK', email, 'Login berhasil');
           return jsonResponse({ success: true, user: safeUser, token: token });
+        }
+      }
+    } else if (hasLegacyHeader) {
+      if (String(rows[i][2] || '').trim().toLowerCase() === email) {
+        const check = verifyPassword(password, rows[i][3]);
+        if (check.match) {
+          cache.remove(failKey);
+          const user = {
+            id: rows[i][0], name: rows[i][1], email: rows[i][2],
+            nik: rows[i][4], nidn: rows[i][5], phone: rows[i][6],
+            role: rows[i][7], unitId: rows[i][8], sppdRole: rows[i][9] || 'user'
+          };
+          const token = createSession(user);
+          logAudit('LOGIN_OK', email, 'Login berhasil (legacy)');
+          return jsonResponse({ success: true, user: user, token: token });
         }
       }
     }
