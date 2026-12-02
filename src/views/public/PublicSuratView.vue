@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useDocumentsStore } from '../../stores/documents.js'
+import { gasGet } from '../../api/gasClient.js'
 import DocumentKop from '../../components/common/DocumentKop.vue'
 import TteBlock from '../../components/common/TteBlock.vue'
 
@@ -14,27 +15,40 @@ const isVerifyRoute = computed(() => route.name === 'VerifySurat')
 
 const isLoading = ref(true)
 const loadError = ref('')
+const publicDoc = ref(null)
+const tokenRejected = ref(false)
 
 onMounted(async () => {
   isLoading.value = true
   try {
-    await docStore.fetchDocuments()
-  } catch (e) {
+    const res = await gasGet('get_public_doc', {
+      id: docId.value,
+      token: tokenParam.value,
+      mode: isVerifyRoute.value ? 'verify' : 'surat',
+      skipAuth: true,
+    })
+
+    if (res && res.success && res.document) {
+      publicDoc.value = res.document
+    } else if (res && res.unauthorized) {
+      tokenRejected.value = true
+    } else {
+      await docStore.fetchDocuments()
+      publicDoc.value = docStore.documents.find(d => d.id === docId.value) || null
+    }
+  } catch {
     loadError.value = 'Gagal memuat dokumen dari server.'
   } finally {
     isLoading.value = false
   }
 })
 
-const doc = computed(() => docStore.documents.find(d => d.id === docId.value))
+const doc = computed(() => publicDoc.value)
 
 const isAuthorized = computed(() => {
-  if (!doc.value) return false
-  // Dokumen publik hanya boleh diakses jika sudah selesai / disahkan
+  if (tokenRejected.value || !doc.value) return false
   if (doc.value.status !== 'selesai') return false
-  // Jika lewat scan QR /verify/:id, dokumen yang sudah disahkan boleh diverifikasi publik
   if (isVerifyRoute.value) return true
-  // Jika lewat tautan penerima /surat/:id, cek token jika ada
   if (doc.value.shareToken) return tokenParam.value === doc.value.shareToken
   return true
 })

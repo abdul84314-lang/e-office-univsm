@@ -8,15 +8,27 @@ import { normalizeWaPhone } from '../../composables/useNotification.js'
 const settingsStore = useSettingsStore()
 const auth = useAuthStore()
 
-const form = ref({ ...settingsStore.settings })
+const form = ref({
+  ...settingsStore.settings,
+  waApiToken: '',
+  bsrePassword: '',
+})
 const saveMessage = ref('')
 const testEmail = ref(auth.currentUser?.email || '')
 const testPhone = ref(auth.currentUser?.phone || '')
 const isTesting = ref(false)
 const testResult = ref(null)
 
+settingsStore.fetchSettings()
+
 watch(() => settingsStore.settings, (val) => {
-  if (val) form.value = { ...val }
+  if (val) {
+    form.value = {
+      ...val,
+      waApiToken: '',
+      bsrePassword: '',
+    }
+  }
 }, { deep: true })
 
 function handleProviderChange() {
@@ -129,9 +141,20 @@ async function handleTestNotification() {
           <input v-model="form.waApiUrl" type="url" class="form-input font-mono text-xs" placeholder="https://api.fonnte.com/send" />
         </div>
         <div>
-          <label class="form-label">API Token WA Gateway</label>
-          <input v-model="form.waApiToken" type="password" class="form-input font-mono text-xs" placeholder="Tempel Token API Fonnte / Wablas di sini" />
-          <p class="text-[11px] text-gray-500 mt-1">Kosongkan bila belum berlangganan Gateway; tombol kirim cepat WA gratis tetap muncul otomatis.</p>
+          <label class="form-label">
+            API Token WA Gateway
+            <span v-if="settingsStore.settings.hasWaApiToken" class="ml-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+              Tersimpan Aman di Server
+            </span>
+          </label>
+          <input
+            v-model="form.waApiToken"
+            type="password"
+            autocomplete="new-password"
+            class="form-input font-mono text-xs"
+            :placeholder="settingsStore.settings.hasWaApiToken ? 'Biarkan kosong agar tetap memakai token tersimpan' : 'Tempel Token API Fonnte / Wablas di sini'"
+          />
+          <p class="text-[11px] text-gray-500 mt-1">Token disimpan terisolasi di ScriptProperties server GAS (tidak pernah dikirim balik ke browser).</p>
         </div>
       </div>
     </div>
@@ -160,8 +183,19 @@ async function handleTestNotification() {
           <input v-model="form.bsreUsername" type="text" class="form-input text-sm" placeholder="esign-client" />
         </div>
         <div class="md:col-span-2">
-          <label class="form-label">Client Secret / Password Basic Auth</label>
-          <input v-model="form.bsrePassword" type="password" class="form-input text-sm" placeholder="••••••••••••" />
+          <label class="form-label">
+            Client Secret / Password Basic Auth
+            <span v-if="settingsStore.settings.hasBsrePassword" class="ml-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+              Tersimpan Aman di Server
+            </span>
+          </label>
+          <input
+            v-model="form.bsrePassword"
+            type="password"
+            autocomplete="new-password"
+            class="form-input text-sm"
+            :placeholder="settingsStore.settings.hasBsrePassword ? 'Biarkan kosong agar tetap memakai password tersimpan' : 'Masukkan Client Secret BSrE'"
+          />
         </div>
       </div>
     </div>

@@ -71,10 +71,14 @@ const kop = computed(() => useKopSurat(props.unitId))
           {{ kop.sk }}
         </p>
 
-        <!-- Address block -->
+        <!-- Address block (render aman native Vue tanpa injeksi HTML) -->
         <div v-if="!compact" class="mt-1 leading-snug font-normal text-black text-[8px] sm:text-[11px] print:text-[11px]">
           <p v-for="line in kop.address" :key="line">
-            <span v-html="line.replace(/www\.univsm\.ac\.id/g, '<a href=\'http://www.univsm.ac.id\' class=\'text-blue-600 underline\'>www.univsm.ac.id</a>').replace(/info@univsm\.ac\.id/g, '<a href=\'mailto:info@univsm.ac.id\' class=\'text-blue-600 underline\'>info@univsm.ac.id</a>')"></span>
+            <template v-if="line.includes('www.univsm.ac.id')">
+              Website: <a href="https://www.univsm.ac.id" target="_blank" rel="noopener noreferrer" class="text-blue-600 underline">www.univsm.ac.id</a>
+              &nbsp;&nbsp;Email: <a href="mailto:info@univsm.ac.id" class="text-blue-600 underline">info@univsm.ac.id</a>
+            </template>
+            <template v-else>{{ line }}</template>
           </p>
         </div>
         <div v-else class="mt-1 leading-snug font-normal text-black text-[9px]">

@@ -1,5 +1,6 @@
 import { gasPost } from '../api/gasClient.js'
 import { useSettingsStore } from '../stores/settings.js'
+import { sanitizeHttpUrl } from '../utils/security.js'
 
 export const SIFAT_SURAT_OPTIONS = [
   { key: 'sangat_segera', label: 'Sangat Segera' },
@@ -69,8 +70,10 @@ export function getSifatLabel(key) {
 export function buildDisposisiEmailHtml(doc, disposisi, appLink) {
   const sifat = disposisi.sifatSurat || doc.sifatSurat || 'segera'
   const checkBox = (active) => active ? '&#9745;' : '&#9744;'
-  const baseUrl = getAppBaseUrl()
-  const logoUrl = `${baseUrl}/logo-bw.png`
+  const baseUrl = sanitizeHttpUrl(getAppBaseUrl())
+  const logoUrl = sanitizeHttpUrl(`${baseUrl}/logo-bw.png`)
+  const safeAppLink = sanitizeHttpUrl(appLink) || baseUrl
+  const safeDriveUrl = sanitizeHttpUrl(doc.driveViewUrl)
 
   const penerimaRows = (disposisi.penerimaList || [{ nama: disposisi.kepadaNama || '-' }])
     .map((p, idx) => `<div style="margin-bottom:4px;">${idx + 1}. ${escapeHtml(p.jabatan ? `${p.jabatan} (${p.nama})` : p.nama)}</div>`)
@@ -84,8 +87,8 @@ export function buildDisposisiEmailHtml(doc, disposisi, appLink) {
   const custom1 = disposisi.harapCustom1 ? `<div style="margin-bottom:4px;">&#9745; ${escapeHtml(disposisi.harapCustom1)}</div>` : ''
   const custom2 = disposisi.harapCustom2 ? `<div style="margin-bottom:4px;">&#9745; ${escapeHtml(disposisi.harapCustom2)}</div>` : ''
 
-  const driveBtn = doc.driveViewUrl
-    ? `<a href="${doc.driveViewUrl}" style="display:inline-block;padding:10px 18px;background:#0f766e;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;margin-left:8px;">Lihat Lampiran Surat (Drive)</a>`
+  const driveBtn = safeDriveUrl
+    ? `<a href="${safeDriveUrl}" style="display:inline-block;padding:10px 18px;background:#0f766e;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;margin-left:8px;">Lihat Lampiran Surat (Drive)</a>`
     : ''
 
   return `
@@ -166,7 +169,7 @@ export function buildDisposisiEmailHtml(doc, disposisi, appLink) {
       </table>
 
       <div style="margin-top:18px;text-align:center;">
-        <a href="${appLink}" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;">
+        <a href="${safeAppLink}" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;">
           Buka Disposisi di E-Office
         </a>
         ${driveBtn}
@@ -338,7 +341,7 @@ export async function dispatchNotification({ recipients = [], subject, htmlBody,
   }
 
   const sendEmail = cfg.emailEnabled !== false
-  const sendWaGateway = (cfg.waMode === 'gateway' || cfg.waMode === 'hybrid') && Boolean(cfg.waApiToken)
+  const sendWaGateway = (cfg.waMode === 'gateway' || cfg.waMode === 'hybrid') && Boolean(cfg.hasWaApiToken || cfg.waApiToken)
 
   if (!sendEmail && !sendWaGateway) {
     return {
@@ -351,6 +354,7 @@ export async function dispatchNotification({ recipients = [], subject, htmlBody,
   }
 
   try {
+    // Rahasia waApiToken dibaca langsung dari ScriptProperties server GAS v8 (tidak dikirim dari browser)
     const res = await gasPost('send_notification', {
       docId,
       category,
@@ -363,8 +367,6 @@ export async function dispatchNotification({ recipients = [], subject, htmlBody,
         emailSenderName: cfg.emailSenderName || 'E-Office Universitas Sapta Mandiri',
         waEnabled: sendWaGateway,
         waProvider: cfg.waProvider || 'fonnte',
-        waApiUrl: cfg.waApiUrl || 'https://api.fonnte.com/send',
-        waApiToken: cfg.waApiToken || '',
       },
     })
     return {

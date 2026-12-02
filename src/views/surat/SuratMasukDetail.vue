@@ -7,6 +7,7 @@ import StatusBadge from '../../components/common/StatusBadge.vue'
 import LembarDisposisiView from '../../components/common/LembarDisposisiView.vue'
 import ParafPad from '../../components/common/ParafPad.vue'
 import NotificationPanel from '../../components/common/NotificationPanel.vue'
+import { validatePdfFile } from '../../utils/security.js'
 import {
   SIFAT_SURAT_OPTIONS,
   DISPOSISI_HARAP_DEFAULTS,
@@ -79,11 +80,17 @@ watch(doc, (newVal) => {
   }
 }, { immediate: true })
 
-const handleFileUpload = (e) => {
+const handleFileUpload = async (e) => {
   const file = e.target.files[0]
   if (!file) return
+  const check = await validatePdfFile(file)
+  if (!check.valid) {
+    alert(check.error)
+    e.target.value = ''
+    return
+  }
   form.value.fileName = file.name
-  form.value.fileMime = file.type
+  form.value.fileMime = 'application/pdf'
   const reader = new FileReader()
   reader.onload = (ev) => { form.value.fileBase64 = ev.target.result.split(',')[1] }
   reader.readAsDataURL(file)

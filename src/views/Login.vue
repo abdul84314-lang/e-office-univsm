@@ -88,7 +88,7 @@ async function handleLogin() {
 
           <form @submit.prevent="handleLogin" class="space-y-4">
             <div v-if="loginError" class="p-3 bg-red-100 text-red-700 text-sm rounded-lg border border-red-200">
-              Email atau Password salah. Silakan coba lagi.
+              {{ auth.lastLoginError || 'Email atau Password salah. Silakan coba lagi.' }}
             </div>
             
             <div>

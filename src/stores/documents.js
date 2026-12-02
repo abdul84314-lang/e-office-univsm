@@ -8,6 +8,7 @@ import {
 import { getUnitKode } from '../composables/useKopSurat.js'
 import { gasGet, gasPost } from '../api/gasClient.js'
 import { useSppdStore } from './sppd.js'
+import { generateSecureToken } from '../utils/security.js'
 
 export const DOCUMENT_STATUSES = [
   { key: 'draft', label: 'Draft', color: 'gray', step: 0 },
@@ -99,7 +100,7 @@ export const useDocumentsStore = defineStore('documents', () => {
   }
 
   function generateShareToken() {
-    return 'srt_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+    return generateSecureToken('srt')
   }
 
   async function createDocument(data, author) {

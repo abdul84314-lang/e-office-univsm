@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useSuratMasukStore } from '../../stores/suratMasuk.js'
+import { gasGet, gasPost } from '../../api/gasClient.js'
 import LembarDisposisiView from '../../components/common/LembarDisposisiView.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { formatIndonesianDate, getSifatLabel } from '../../composables/useNotification.js'
@@ -14,6 +15,8 @@ const tokenParam = computed(() => String(route.query.t || '').trim())
 
 const isLoading = ref(true)
 const loadError = ref('')
+const publicDoc = ref(null)
+const tokenRejected = ref(false)
 
 // Form tindak lanjut tanpa login
 const pelaporNama = ref('')
@@ -24,29 +27,42 @@ const submitSuccess = ref(false)
 onMounted(async () => {
   isLoading.value = true
   try {
-    await smStore.fetchSuratMasuk()
-    // Pre-fill nama pelapor jika penerima disposisi hanya 1 orang
-    const found = smStore.documents.find(d => d.id === docId.value)
-    if (found?.disposisi?.penerimaList?.length === 1) {
-      const p = found.disposisi.penerimaList[0]
+    // GAS v8: ambil HANYA 1 dokumen yang cocok dengan id + shareToken (tidak mengunduh semua data)
+    const res = await gasGet('get_public_doc', {
+      id: docId.value,
+      token: tokenParam.value,
+      mode: 'disposisi',
+      skipAuth: true,
+    })
+
+    if (res && res.success && res.document) {
+      publicDoc.value = res.document
+    } else if (res && res.unauthorized) {
+      tokenRejected.value = true
+    } else {
+      // Fallback kompatibilitas sementara jika GAS v8 belum di-deploy
+      await smStore.fetchSuratMasuk()
+      publicDoc.value = smStore.documents.find(d => d.id === docId.value) || null
+    }
+
+    if (publicDoc.value?.disposisi?.penerimaList?.length === 1) {
+      const p = publicDoc.value.disposisi.penerimaList[0]
       pelaporNama.value = p.jabatan ? `${p.nama} (${p.jabatan})` : p.nama
     }
-  } catch (e) {
+  } catch {
     loadError.value = 'Gagal memuat data disposisi dari server.'
   } finally {
     isLoading.value = false
   }
 })
 
-const doc = computed(() => smStore.documents.find(d => d.id === docId.value))
+const doc = computed(() => publicDoc.value)
 
 const isAuthorized = computed(() => {
-  if (!doc.value) return false
-  // Jika dokumen memiliki shareToken, cocokkan dengan query ?t=
+  if (tokenRejected.value || !doc.value) return false
   if (doc.value.shareToken) {
     return tokenParam.value === doc.value.shareToken
   }
-  // Kompatibilitas mundur untuk dokumen lama sebelum fitur token
   return true
 })
 
@@ -77,7 +93,28 @@ async function handleSubmitTindakLanjut() {
   }
   isSubmitting.value = true
   try {
-    await smStore.selesaikanSurat(doc.value.id, catatanSelesai.value.trim(), null, pelaporNama.value.trim())
+    const res = await gasPost('public_tindak_lanjut', {
+      id: doc.value.id,
+      token: tokenParam.value,
+      pelaporNama: pelaporNama.value.trim(),
+      catatan: catatanSelesai.value.trim(),
+    })
+
+    if (res && res.success && res.document) {
+      publicDoc.value = res.document
+    } else {
+      // Fallback jika GAS v8 belum di-deploy
+      await smStore.selesaikanSurat(doc.value.id, catatanSelesai.value.trim(), null, pelaporNama.value.trim())
+      publicDoc.value = {
+        ...doc.value,
+        status: 'selesai',
+        tindakLanjut: {
+          catatan: catatanSelesai.value.trim(),
+          olehNama: pelaporNama.value.trim(),
+          tanggal: new Date().toISOString(),
+        },
+      }
+    }
     submitSuccess.value = true
     catatanSelesai.value = ''
   } finally {

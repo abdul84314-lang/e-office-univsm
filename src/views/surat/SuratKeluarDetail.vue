@@ -12,6 +12,7 @@ import DocumentKop from '../../components/common/DocumentKop.vue'
 import TteBlock from '../../components/common/TteBlock.vue'
 import NotificationPanel from '../../components/common/NotificationPanel.vue'
 import { generateSystemLetterPdfBase64, downloadBase64Pdf } from '../../composables/usePdfExport.js'
+import { validatePdfFile } from '../../utils/security.js'
 import {
   getAppBaseUrl,
   buildSuratKeluarEmailHtml,
@@ -103,12 +104,18 @@ const togglePenerimaInternal = (userId) => {
   else form.value.penerimaUserIds.splice(idx, 1)
 }
 
-// Handle PDF manual
-const handleManualFile = (e) => {
+// Handle PDF manual (dengan validasi biner %PDF- & maks 10 MB)
+const handleManualFile = async (e) => {
   const file = e.target.files[0]
   if (!file) return
+  const check = await validatePdfFile(file)
+  if (!check.valid) {
+    alert(check.error)
+    e.target.value = ''
+    return
+  }
   form.value.fileName = file.name
-  form.value.fileMime = file.type
+  form.value.fileMime = 'application/pdf'
   const reader = new FileReader()
   reader.onload = (ev) => {
     form.value.fileBase64 = ev.target.result.split(',')[1]
@@ -376,9 +383,15 @@ async function handleDownloadForBsre() {
 
 // Opsi 2 Langkah 2: Upload PDF Hasil TTD BSrE Digital
 const isUploadingBsreFinal = ref(false)
-const handleUploadBsreFinal = (e) => {
+const handleUploadBsreFinal = async (e) => {
   const file = e.target.files[0]
   if (!file || !doc.value) return
+  const check = await validatePdfFile(file)
+  if (!check.valid) {
+    alert(check.error)
+    e.target.value = ''
+    return
+  }
   isUploadingBsreFinal.value = true
   const reader = new FileReader()
   reader.onload = async (ev) => {
@@ -451,11 +464,6 @@ const submitBsreApiSign = async () => {
       pdfBase64: rawPdfB64,
       nik: bsreForm.value.nik,
       passphrase: bsreForm.value.passphrase,
-      config: {
-        bsreApiUrl: settingsStore.settings.bsreApiUrl,
-        bsreUsername: settingsStore.settings.bsreUsername,
-        bsrePassword: settingsStore.settings.bsrePassword,
-      }
     })
 
     if (!res || !res.success) {
@@ -571,7 +579,7 @@ const confirmReject = async () => {
 
 const handlePrint = () => {
   if (form.value.isManual && manualFileUrl.value) {
-    const printWindow = window.open(manualFileUrl.value)
+    const printWindow = window.open(manualFileUrl.value, '_blank', 'noopener,noreferrer')
     if (printWindow) {
       printWindow.onload = () => printWindow.print()
     }

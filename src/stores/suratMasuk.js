@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { gasGet, gasPost } from '../api/gasClient.js'
+import { generateSecureToken } from '../utils/security.js'
 
 export const SURAT_MASUK_STATUSES = [
   { key: 'registrasi',    label: 'Registrasi TU',      color: 'gray',   step: 0 },
@@ -37,7 +38,7 @@ export const useSuratMasukStore = defineStore('suratMasuk', () => {
   }
 
   function generateShareToken() {
-    return 'dsp_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+    return generateSecureToken('dsp')
   }
 
   async function createSuratMasuk(data) {

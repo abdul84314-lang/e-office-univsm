@@ -31,7 +31,7 @@ function openAddModal() {
 
 function openEditModal(user) {
   editingUser.value = user
-  form.value = { ...user }
+  form.value = { ...user, password: '' }
   showModal.value = true
 }
 
@@ -182,7 +182,13 @@ function deleteUser(id) {
             </div>
             <div>
               <label class="form-label">Password Login</label>
-              <input v-model="form.password" type="text" class="form-input" />
+              <input
+                v-model="form.password"
+                type="password"
+                autocomplete="new-password"
+                class="form-input"
+                :placeholder="editingUser ? 'Kosongkan jika tidak ingin mengubah password' : 'Masukkan password awal'"
+              />
             </div>
           </div>
 
