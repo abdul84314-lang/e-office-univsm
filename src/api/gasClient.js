@@ -1,4 +1,4 @@
-export const GAS_URL = 'https://script.google.com/macros/s/AKfycbzG7kJg6BlLahnZ3gUgRGxoJ4dkxtg8Vym0WOf8xgvWtp6hIUoRbaPVASFhuN18zMM6ag/exec';
+export const GAS_URL = 'https://script.google.com/macros/s/AKfycby3TWjtD8uriDuUaAUpli-blBdf541hvdp03HZ784BXeUvuFFKJpBXE91gEzHPzI-_jqQ/exec';
 
 const SESSION_TOKEN_KEY = 'eoffice_session_token';
 
