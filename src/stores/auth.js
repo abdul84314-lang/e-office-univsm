@@ -47,8 +47,10 @@ export const useAuthStore = defineStore('auth', () => {
         // Muat daftar pengguna (tanpa field password) setelah sesi aktif
         fetchUsers()
         return true
-      } else if (res && res.message) {
-        lastLoginError.value = res.message
+      } else if (res && (res.message || res.error)) {
+        lastLoginError.value = res.message || res.error
+      } else {
+        lastLoginError.value = 'Email atau Password salah. Silakan coba lagi.'
       }
     } catch {
       lastLoginError.value = 'Gagal menghubungi server autentikasi.'

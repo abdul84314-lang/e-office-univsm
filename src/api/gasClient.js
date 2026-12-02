@@ -38,7 +38,17 @@ export async function gasPost(action, payload = {}) {
       body: JSON.stringify(securePayload),
     });
 
-    const data = await response.json();
+    const rawText = await response.text();
+    let data;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      return {
+        success: false,
+        error: `Server backend (GAS) tidak merespons JSON valid (HTTP ${response.status}). Pastikan Deploy GAS memakai akses "Anyone".`,
+      };
+    }
+
     if (data && data.authExpired) {
       setSessionToken('');
       try { localStorage.removeItem('eoffice_user'); } catch {}
@@ -46,7 +56,7 @@ export async function gasPost(action, payload = {}) {
     return data;
   } catch (error) {
     console.error(`Error GAS POST [${action}]:`, error);
-    return { success: false, error: error.message };
+    return { success: false, error: `Gagal terhubung ke server autentikasi (${error.message || 'Network Error'}).` };
   }
 }
 

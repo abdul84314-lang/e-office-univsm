@@ -183,9 +183,17 @@ function stripUserSecrets(user) {
   return copy;
 }
 
+function ensureMinColumns(sheet, minCols) {
+  const maxCols = sheet.getMaxColumns();
+  if (maxCols < minCols) {
+    sheet.insertColumnsAfter(maxCols, minCols - maxCols);
+  }
+}
+
 function logAudit(eventType, actor, detail) {
   try {
     const sheet = ensureSheet('AuditLog');
+    ensureMinColumns(sheet, 8);
     const id = 'LOG-' + Date.now();
     const record = {
       id: id,
@@ -365,7 +373,7 @@ function handleUpdateDataAuth(tableName, recordData, session) {
       processed.passwordHash = hashPassword(processed.password);
     } else if (existing) {
       if (existing.passwordHash) processed.passwordHash = existing.passwordHash;
-      else if (existing.password) processed.password = existing.password;
+      else if (existing.password) processed.passwordHash = hashPassword(existing.password);
     }
     delete processed.password;
     logAudit('USER_UPDATE', session.email, 'Memperbarui user ID: ' + processed.id);
@@ -792,6 +800,7 @@ function readTableRaw(tableName) {
 
 function handleSaveGeneric(tableName, recordData) {
   const sheet = ensureSheet(tableName);
+  ensureMinColumns(sheet, 8);
   const docType = String(recordData.type || 'Generic');
   const jsonStr = JSON.stringify(recordData);
   const chunks = chunkString(jsonStr);
@@ -816,6 +825,7 @@ function handleSaveGeneric(tableName, recordData) {
 
 function handleUpdateGeneric(tableName, recordData) {
   const sheet = ensureSheet(tableName);
+  ensureMinColumns(sheet, 8);
   const rows = sheet.getDataRange().getValues();
   let rowIndex = -1;
   for (let i = 1; i < rows.length; i++) {
@@ -888,11 +898,14 @@ function handleLogin(data) {
 
   const sheet = ensureSheet('Users');
   const rows = sheet.getDataRange().getValues();
-  const isLegacyFormat = rows.length > 1 && rows[0][2] === 'email' && rows[0][3] === 'password';
+  const isLegacyFormat =
+    rows.length > 1 &&
+    String(rows[0][2] || '').trim().toLowerCase() === 'email' &&
+    String(rows[0][3] || '').trim().toLowerCase() === 'password';
 
   for (let i = 1; i < rows.length; i++) {
     if (isLegacyFormat) {
-      if (String(rows[i][2]).trim().toLowerCase() === email) {
+      if (String(rows[i][2] || '').trim().toLowerCase() === email) {
         const check = verifyPassword(password, rows[i][3]);
         if (check.match) {
           cache.remove(failKey);
@@ -907,34 +920,98 @@ function handleLogin(data) {
         }
       }
     } else {
+      let user = null;
       try {
-        const fullJsonStr = unsanitizeJsonCell(rows[i][2]) + String(rows[i][3] || '') + String(rows[i][4] || '');
-        if (!fullJsonStr) continue;
-        const user = JSON.parse(fullJsonStr);
-        if (String(user.email || '').trim().toLowerCase() === email) {
-          const storedCred = user.passwordHash || user.password;
-          const check = verifyPassword(password, storedCred);
-          if (check.match) {
-            cache.remove(failKey);
-            // Upgrade otomatis password plaintext lama ke SHA-256 + salt
-            if (check.needsUpgrade) {
+        const fullJsonStr =
+          unsanitizeJsonCell(rows[i][2]) +
+          String(rows[i][3] || '') +
+          String(rows[i][4] || '') +
+          String(rows[i][5] || '') +
+          String(rows[i][6] || '') +
+          String(rows[i][7] || '');
+        if (!fullJsonStr.trim()) continue;
+        user = JSON.parse(fullJsonStr);
+      } catch (parseErr) {
+        console.error('Users baris ' + (i + 1) + ' gagal parse JSON:', parseErr);
+        continue;
+      }
+
+      if (String((user && user.email) || '').trim().toLowerCase() === email) {
+        const storedCred = user.passwordHash || user.password;
+        if (!storedCred) {
+          logAudit('LOGIN_NO_CRED', email, 'Akun ditemukan tetapi tidak memiliki password/passwordHash di sheet Users');
+          continue;
+        }
+        const check = verifyPassword(password, storedCred);
+        if (check.match) {
+          cache.remove(failKey);
+          // Auto-upgrade hash bersifat non-blocking agar login tetap berhasil meski penulisan sheet gagal
+          if (check.needsUpgrade) {
+            try {
               user.passwordHash = hashPassword(password);
               delete user.password;
               handleUpdateGeneric('Users', user);
+            } catch (upgradeErr) {
+              console.error('Auto-upgrade password hash gagal (login tetap dilanjutkan):', upgradeErr);
             }
-            const safeUser = stripUserSecrets(user);
-            const token = createSession(safeUser);
-            logAudit('LOGIN_OK', email, 'Login berhasil');
-            return jsonResponse({ success: true, user: safeUser, token: token });
           }
+          const safeUser = stripUserSecrets(user);
+          const token = createSession(safeUser);
+          logAudit('LOGIN_OK', email, 'Login berhasil');
+          return jsonResponse({ success: true, user: safeUser, token: token });
         }
-      } catch (e) {}
+      }
     }
   }
 
   cache.put(failKey, String(failCount + 1), LOCKOUT_TTL_SEC);
   logAudit('LOGIN_FAIL', email, 'Percobaan gagal ke-' + (failCount + 1));
   return jsonResponse({ success: false, message: 'Email atau Password salah.' });
+}
+
+/**
+ * Fungsi diagnostik aman (hanya dijalankan manual dari editor Google Apps Script).
+ * Memeriksa apakah semua akun di sheet Users terbaca valid TANPA menampilkan password.
+ */
+function cekStrukturUsers() {
+  const sheet = ensureSheet('Users');
+  const rows = sheet.getDataRange().getValues();
+  Logger.log('Total baris di sheet Users (termasuk header): ' + rows.length + ' | Kolom: ' + sheet.getMaxColumns());
+  Logger.log('Header baris 1: ' + JSON.stringify(rows[0] || []));
+  for (let i = 1; i < rows.length; i++) {
+    try {
+      const fullJsonStr =
+        unsanitizeJsonCell(rows[i][2]) +
+        String(rows[i][3] || '') +
+        String(rows[i][4] || '') +
+        String(rows[i][5] || '') +
+        String(rows[i][6] || '') +
+        String(rows[i][7] || '');
+      const u = JSON.parse(fullJsonStr);
+      Logger.log(
+        'Baris ' + (i + 1) + ': id=' + u.id +
+        ' | email=' + u.email +
+        ' | role=' + u.role +
+        ' | hasHash=' + Boolean(u.passwordHash) +
+        ' | hasPlain=' + Boolean(u.password)
+      );
+    } catch (e) {
+      Logger.log('Baris ' + (i + 1) + ': BUKAN JSON / GAGAL PARSE -> colA=' + rows[i][0] + ' | colC=' + String(rows[i][2] || '').substring(0, 40));
+    }
+  }
+}
+
+/**
+ * Menghapus kunci lockout sementara untuk akun tertentu (jalankan manual di editor GAS bila akun terkunci 10 menit).
+ */
+function resetKunciLogin() {
+  const cache = CacheService.getScriptCache();
+  const users = readTableRaw('Users');
+  const keys = users
+    .map(function (u) { return 'LOGIN_FAIL_' + String(u.email || '').trim().toLowerCase(); })
+    .filter(function (k) { return k !== 'LOGIN_FAIL_'; });
+  if (keys.length) cache.removeAll(keys);
+  Logger.log('Lockout login dibersihkan untuk ' + keys.length + ' akun.');
 }
 
 function otorisasiEmail() {
