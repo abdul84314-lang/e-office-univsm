@@ -77,7 +77,7 @@ export const useDocumentsStore = defineStore('documents', () => {
     try {
       const res = await gasGet('get_documents')
       if (res && res.success) {
-        documents.value = res.documents.filter(d => d.type === 'SuratKeluar' || (!d.isSPPD && !d.asalSurat && d.type !== 'AgendaManual' && d.type !== 'SuratMasuk' && !String(d.id).startsWith('SM-')))
+        documents.value = res.documents.filter(d => d.type === 'SuratKeluar' || (!d.isSPPD && !d.asalSurat && d.type !== 'AgendaManual' && d.type !== 'SuratMasuk' && d.type !== 'LayananSurat' && !String(d.id).startsWith('SM-') && !String(d.id).startsWith('REQ-')))
         agendaManual.value = res.documents.filter(d => d.type === 'AgendaManual')
       }
     } catch (e) {
@@ -171,6 +171,11 @@ export const useDocumentsStore = defineStore('documents', () => {
     }
 
     gasPost('update_document', doc).catch(console.error) // Optimistic
+    if (doc.linkedRequestId) {
+      import('./layananSurat.js').then(({ useLayananSuratStore }) => {
+        try { useLayananSuratStore().syncFromLinkedDocument(doc, author?.name) } catch {}
+      }).catch(() => {})
+    }
     return { success: true }
   }
 
@@ -207,10 +212,20 @@ export const useDocumentsStore = defineStore('documents', () => {
       if (res && res.success && res.document) {
         Object.assign(doc, res.document)
       }
+      if (doc.linkedRequestId) {
+        import('./layananSurat.js').then(({ useLayananSuratStore }) => {
+          try { useLayananSuratStore().syncFromLinkedDocument(doc, author?.name) } catch {}
+        }).catch(() => {})
+      }
       return res
     }
 
     gasPost('update_document', doc).catch(console.error) // Optimistic
+    if (doc.linkedRequestId) {
+      import('./layananSurat.js').then(({ useLayananSuratStore }) => {
+        try { useLayananSuratStore().syncFromLinkedDocument(doc, author?.name) } catch {}
+      }).catch(() => {})
+    }
     return { success: true }
   }
 

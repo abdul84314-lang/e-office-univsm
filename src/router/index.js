@@ -27,6 +27,24 @@ const routes = [
     meta: { public: true },
   },
   {
+    path: '/layanan-surat',
+    name: 'PublicLayananForm',
+    component: () => import('../views/public/PublicLayananForm.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/tracking',
+    name: 'PublicTrackingSearch',
+    component: () => import('../views/public/PublicTrackingView.vue'),
+    meta: { public: true },
+  },
+  {
+    path: '/tracking/:code',
+    name: 'PublicTrackingDetail',
+    component: () => import('../views/public/PublicTrackingView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/',
     component: () => import('../components/layout/AppLayout.vue'),
     meta: { requiresAuth: true },
@@ -96,6 +114,17 @@ const routes = [
         path: 'sppd/:id',
         name: 'SppdDetail',
         component: () => import('../views/sppd/SppdDetail.vue'),
+        props: true,
+      },
+      {
+        path: 'layanan',
+        name: 'LayananSuratList',
+        component: () => import('../views/layanan/LayananSuratList.vue'),
+      },
+      {
+        path: 'layanan/:id',
+        name: 'LayananSuratDetail',
+        component: () => import('../views/layanan/LayananSuratDetail.vue'),
         props: true,
       },
       {

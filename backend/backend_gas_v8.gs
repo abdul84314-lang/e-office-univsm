@@ -19,7 +19,7 @@
  * 4. Login ulang di aplikasi E-Office agar Session Token v8 langsung aktif.
  */
 
-const ALLOWED_TABLES = ['Documents', 'Users', 'Units', 'KodeSurat', 'Settings', 'AuditLog'];
+const ALLOWED_TABLES = ['Documents', 'Users', 'Units', 'KodeSurat', 'Settings', 'AuditLog', 'LayananSurat'];
 const SESSION_TTL_SEC = 21600; // 6 jam (batas maksimum CacheService GAS)
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_TTL_SEC = 600; // 10 menit
@@ -39,6 +39,8 @@ function doPost(e) {
     if (action === 'login') return handleLogin(data);
     if (action === 'logout') return handleLogout(data._authToken);
     if (action === 'public_tindak_lanjut') return handlePublicTindakLanjut(data);
+    if (action === 'public_submit_layanan') return handlePublicSubmitLayanan(data);
+    if (action === 'public_upload_revisi') return handlePublicUploadRevisi(data);
 
     // Semua endpoint di bawah ini WAJIB memiliki Session Token valid
     const session = requireSession(data._authToken);
@@ -83,6 +85,9 @@ function doGet(e) {
     // Endpoint publik terisolasi untuk penerima Disposisi / Surat Resmi / Verifikasi QR (1 dokumen saja)
     if (action === 'get_public_doc') {
       return handleGetPublicDoc(params.id, params.token, params.mode);
+    }
+    if (action === 'public_track_layanan') {
+      return handlePublicTrackLayanan(params.code, params.token, params.verify);
     }
 
     // Endpoint GET lain wajib Session Token
@@ -349,6 +354,15 @@ function handleSaveDataAuth(tableName, recordData, session) {
     logAudit('SETTINGS_UPDATE', session.email, 'Memperbarui pengaturan notifikasi/BSrE');
   } else if (tableName === 'Documents') {
     processed = processDriveFiles(processed);
+  } else if (tableName === 'LayananSurat') {
+    if (!processed.trackingCode) {
+      processed.trackingCode = generateLayananTrackingCode();
+    }
+    if (!processed.trackingToken) {
+      processed.trackingToken = 'trk_' + generateRandomHex().substring(0, 32);
+    }
+    processed = processLayananFiles(processed);
+    logAudit('LAYANAN_CREATE', session.email, (processed.trackingCode || processed.id) + ' - ' + (processed.perihal || ''));
   }
 
   return handleSaveGeneric(tableName, processed);
@@ -387,6 +401,8 @@ function handleUpdateDataAuth(tableName, recordData, session) {
     logAudit('SETTINGS_UPDATE', session.email, 'Memperbarui pengaturan sistem');
   } else if (tableName === 'Documents') {
     processed = processDriveFiles(processed);
+  } else if (tableName === 'LayananSurat') {
+    processed = processLayananFiles(processed);
   }
 
   return handleUpdateGeneric(tableName, processed);
@@ -400,6 +416,10 @@ function handleDeleteDataAuth(tableName, payload, session) {
 
   if (['Users', 'Units', 'KodeSurat', 'Settings', 'AuditLog'].indexOf(tableName) !== -1 && session.role !== 'super_admin') {
     return jsonResponse({ success: false, error: 'Akses ditolak: khusus Super Admin.' });
+  }
+
+  if (tableName === 'LayananSurat' && session.role !== 'super_admin' && session.role !== 'admin') {
+    return jsonResponse({ success: false, error: 'Akses ditolak: hanya Admin/Sekretariat yang dapat menghapus permohonan layanan.' });
   }
 
   if (tableName === 'Documents' && session.role !== 'super_admin' && session.role !== 'admin') {
@@ -480,6 +500,355 @@ function handlePublicTindakLanjut(payload) {
   const safeDoc = Object.assign({}, doc);
   delete safeDoc.notifLogs;
   return jsonResponse({ success: true, document: safeDoc });
+}
+
+// ============================================================================
+// LAYANAN & TRACKING PERMOHONAN SURAT REKTOR (MODEL HYBRID + ANTI-INTIP)
+// ============================================================================
+
+function generateLayananTrackingCode() {
+  const year = String(new Date().getFullYear());
+  const prefix = 'TRK-' + year + '-';
+  const records = readTableRaw('LayananSurat');
+  let maxSeq = 0;
+  for (let i = 0; i < records.length; i++) {
+    const code = String((records[i] && records[i].trackingCode) || '');
+    if (code.indexOf(prefix) === 0) {
+      const seq = parseInt(code.substring(prefix.length), 10);
+      if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  }
+  const next = String(maxSeq + 1);
+  return prefix + ('0000' + next).slice(-4);
+}
+
+function processLayananFiles(record) {
+  if (!record) return record;
+  const folder = (record.lampiranBase64 || record.finalPdfBase64) ? getOrCreateArchiveFolder() : null;
+
+  if (record.lampiranBase64) {
+    const decoded = Utilities.base64Decode(record.lampiranBase64);
+    assertValidPdfBytes(decoded);
+    const baseName = String(record.lampiranFileName || ('Lampiran_' + (record.trackingCode || record.id))).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const fileName = baseName.toLowerCase().endsWith('.pdf') ? baseName : (baseName + '.pdf');
+    if (record.lampiranDriveId) {
+      try {
+        const oldFile = DriveApp.getFileById(record.lampiranDriveId);
+        if (isFileInArchiveFolder(oldFile)) oldFile.setTrashed(true);
+      } catch (e) {}
+    }
+    const blob = Utilities.newBlob(decoded, 'application/pdf', fileName);
+    const saved = folder.createFile(blob);
+    record.lampiranDriveId = saved.getId();
+    record.lampiranDriveViewUrl = 'https://drive.google.com/file/d/' + saved.getId() + '/preview';
+    record.lampiranDriveDownloadUrl = saved.getDownloadUrl();
+    delete record.lampiranBase64;
+  }
+
+  if (record.finalPdfBase64) {
+    const decoded = Utilities.base64Decode(record.finalPdfBase64);
+    assertValidPdfBytes(decoded);
+    const baseName = String(record.finalPdfFileName || ('Surat_Selesai_' + (record.trackingCode || record.id))).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const fileName = baseName.toLowerCase().endsWith('.pdf') ? baseName : (baseName + '.pdf');
+    if (record.finalDriveFileId) {
+      try {
+        const oldFile = DriveApp.getFileById(record.finalDriveFileId);
+        if (isFileInArchiveFolder(oldFile)) oldFile.setTrashed(true);
+      } catch (e) {}
+    }
+    const blob = Utilities.newBlob(decoded, 'application/pdf', fileName);
+    const saved = folder.createFile(blob);
+    record.finalDriveFileId = saved.getId();
+    record.finalDriveViewUrl = 'https://drive.google.com/file/d/' + saved.getId() + '/preview';
+    record.finalDriveDownloadUrl = saved.getDownloadUrl();
+    delete record.finalPdfBase64;
+  }
+
+  return record;
+}
+
+function maskDigitsLast4(val) {
+  const digits = String(val || '').replace(/[^0-9]/g, '');
+  if (digits.length <= 4) return digits;
+  return '••••••' + digits.slice(-4);
+}
+
+function verifyLayananPublicAccess(rec, token, verifyDigits) {
+  if (!rec) return false;
+  if (token && rec.trackingToken && String(token).trim() === String(rec.trackingToken)) {
+    return true;
+  }
+  const cleanVerify = String(verifyDigits || '').replace(/[^0-9]/g, '');
+  if (cleanVerify.length === 4) {
+    const waDigits = String(rec.pemohonWa || '').replace(/[^0-9]/g, '');
+    const nikDigits = String(rec.pemohonNik || '').replace(/[^0-9]/g, '');
+    if ((waDigits.length >= 4 && waDigits.slice(-4) === cleanVerify) ||
+        (nikDigits.length >= 4 && nikDigits.slice(-4) === cleanVerify)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sanitizePublicLayanan(rec, linkedDoc) {
+  const out = {
+    id: rec.id,
+    trackingCode: rec.trackingCode,
+    source: rec.source || 'public',
+    pemohonKategori: rec.pemohonKategori || 'Dosen',
+    pemohonNama: rec.pemohonNama || '-',
+    pemohonNikMasked: maskDigitsLast4(rec.pemohonNik),
+    pemohonNuptk: rec.pemohonNuptk || '',
+    pemohonUnit: rec.pemohonUnit || '-',
+    pemohonWaMasked: maskDigitsLast4(rec.pemohonWa),
+    jenisSurat: rec.jenisSurat || '-',
+    perihal: rec.perihal || '-',
+    keperluan: rec.keperluan || '-',
+    tanggalDibutuhkan: rec.tanggalDibutuhkan || '',
+    butuhTelaah: Boolean(rec.butuhTelaah),
+    penelaahLabel: rec.penelaahLabel || '',
+    status: rec.status || 'masuk',
+    catatanRevisi: rec.catatanRevisi || '',
+    nomorSurat: rec.nomorSurat || '',
+    lampiranFileName: rec.lampiranFileName || '',
+    lampiranDriveViewUrl: rec.lampiranDriveViewUrl || '',
+    lampiranDriveDownloadUrl: rec.lampiranDriveDownloadUrl || '',
+    finalDriveViewUrl: rec.finalDriveViewUrl || '',
+    finalDriveDownloadUrl: rec.finalDriveDownloadUrl || '',
+    tteInfo: rec.tteInfo || null,
+    linkedDocId: rec.linkedDocId || '',
+    linkedDocToken: '',
+    timeline: Array.isArray(rec.timeline) ? rec.timeline : [],
+    createdAt: rec.createdAt,
+    updatedAt: rec.updatedAt || rec.createdAt
+  };
+
+  if (linkedDoc && linkedDoc.status === 'selesai') {
+    out.status = 'selesai';
+    if (linkedDoc.nomorSurat) out.nomorSurat = linkedDoc.nomorSurat;
+    if (linkedDoc.driveViewUrl) out.finalDriveViewUrl = linkedDoc.driveViewUrl;
+    if (linkedDoc.driveDownloadUrl) out.finalDriveDownloadUrl = linkedDoc.driveDownloadUrl;
+    if (linkedDoc.tte) out.tteInfo = linkedDoc.tte;
+    if (linkedDoc.shareToken) out.linkedDocToken = linkedDoc.shareToken;
+  }
+
+  return out;
+}
+
+function handlePublicSubmitLayanan(payload) {
+  if (!payload || !payload.pemohonNama || !payload.pemohonNik || !payload.pemohonUnit ||
+      !payload.pemohonEmail || !payload.pemohonWa || !payload.perihal || !payload.keperluan) {
+    return jsonResponse({ success: false, error: 'Mohon lengkapi seluruh kolom wajib permohonan surat.' });
+  }
+
+  const cleanEmail = String(payload.pemohonEmail).trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return jsonResponse({ success: false, error: 'Format alamat email tidak valid.' });
+  }
+
+  const cleanWa = String(payload.pemohonWa).replace(/[^0-9]/g, '');
+  if (cleanWa.length < 9) {
+    return jsonResponse({ success: false, error: 'Nomor WhatsApp aktif minimal 9 digit.' });
+  }
+
+  const cache = CacheService.getScriptCache();
+  const rateKey = 'LAYANAN_SUBMIT_' + cleanEmail.replace(/[^a-z0-9]/g, '_');
+  const submitCount = parseInt(cache.get(rateKey) || '0', 10);
+  if (submitCount >= 5) {
+    return jsonResponse({ success: false, error: 'Terlalu banyak pengajuan dalam waktu singkat. Silakan coba lagi setelah 10 menit.' });
+  }
+
+  const nowIso = new Date().toISOString();
+  const trackingCode = generateLayananTrackingCode();
+  const trackingToken = 'trk_' + generateRandomHex().substring(0, 32);
+
+  let record = {
+    id: 'REQ-' + Date.now(),
+    type: 'LayananSurat',
+    trackingCode: trackingCode,
+    trackingToken: trackingToken,
+    source: 'public',
+    pemohonKategori: String(payload.pemohonKategori || 'Dosen').trim().substring(0, 40),
+    pemohonNama: String(payload.pemohonNama).trim().substring(0, 150),
+    pemohonNik: String(payload.pemohonNik).trim().substring(0, 40),
+    pemohonNuptk: String(payload.pemohonNuptk || '').trim().substring(0, 40),
+    pemohonUnit: String(payload.pemohonUnit).trim().substring(0, 150),
+    pemohonEmail: cleanEmail,
+    pemohonWa: cleanWa,
+    jenisSurat: String(payload.jenisSurat || 'Surat Pengantar Umum').trim().substring(0, 120),
+    kodeSurat: String(payload.kodeSurat || 'ST').trim().substring(0, 20),
+    perihal: String(payload.perihal).trim().substring(0, 250),
+    keperluan: String(payload.keperluan).trim().substring(0, 3000),
+    tanggalDibutuhkan: String(payload.tanggalDibutuhkan || '').trim().substring(0, 30),
+    lampiranFileName: String(payload.lampiranFileName || '').trim().substring(0, 150),
+    lampiranBase64: payload.lampiranBase64 || null,
+    butuhTelaah: Boolean(payload.butuhTelaah),
+    penelaahLabel: String(payload.penelaahLabel || '').trim().substring(0, 100),
+    status: 'masuk',
+    catatanRevisi: '',
+    nomorSurat: '',
+    linkedDocId: '',
+    createdBy: null,
+    createdByName: String(payload.pemohonNama).trim().substring(0, 150),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    timeline: [
+      {
+        status: 'masuk',
+        label: 'Permohonan Masuk ke Sekretariat',
+        at: nowIso,
+        by: String(payload.pemohonNama).trim().substring(0, 150),
+        note: 'Permohonan diajukan melalui Portal Layanan Surat tanpa login.'
+      }
+    ]
+  };
+
+  if (record.lampiranBase64) {
+    record = processLayananFiles(record);
+  } else {
+    delete record.lampiranBase64;
+  }
+
+  handleSaveGeneric('LayananSurat', record);
+  cache.put(rateKey, String(submitCount + 1), LOCKOUT_TTL_SEC);
+  logAudit('LAYANAN_PUBLIC_SUBMIT', cleanEmail, trackingCode + ' - ' + record.perihal);
+
+  // Kirim konfirmasi otomatis (non-blocking) bila baseUrl HTTPS valid diberikan
+  try {
+    const baseUrl = isValidHttpsUrl(payload.appBaseUrl) ? String(payload.appBaseUrl).trim().replace(/\/+$/, '') : '';
+    const trackUrl = baseUrl ? (baseUrl + '/tracking/' + encodeURIComponent(trackingCode) + '?t=' + encodeURIComponent(trackingToken)) : '';
+    if (trackUrl) {
+      const secrets = getSecretProps();
+      const subj = '[E-Office UNIVSM] Permohonan Surat Diterima (' + trackingCode + ')';
+      const html = '<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;border:1px solid #e5e7eb;border-radius:10px;">' +
+        '<h3 style="color:#1e3a8a;margin-top:0;">Permohonan Surat Anda Telah Masuk ke Sekretariat</h3>' +
+        '<p>Yth. <strong>' + record.pemohonNama.replace(/</g, '&lt;') + '</strong>,</p>' +
+        '<p>Permohonan surat dengan kode tracking <strong>' + trackingCode + '</strong> telah tercatat:</p>' +
+        '<ul><li><strong>Jenis Surat:</strong> ' + record.jenisSurat.replace(/</g, '&lt;') + '</li>' +
+        '<li><strong>Perihal:</strong> ' + record.perihal.replace(/</g, '&lt;') + '</li>' +
+        '<li><strong>Status Saat Ini:</strong> Masuk ke Sekretariat</li></ul>' +
+        '<p><a href="' + trackUrl + '" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Lacak Progres &amp; Unduh Surat</a></p>' +
+        '</div>';
+      MailApp.sendEmail({ to: cleanEmail, subject: subj, htmlBody: html, name: 'E-Office Universitas Sapta Mandiri' });
+
+      if (secrets.waApiToken) {
+        const waMsg = '*PERMOHONAN SURAT DITERIMA - E-OFFICE UNIVSM*\n' +
+          'Kode Tracking: *' + trackingCode + '*\n' +
+          'Pemohon: ' + record.pemohonNama + '\n' +
+          'Perihal: ' + record.perihal + '\n' +
+          'Status: *Masuk ke Sekretariat*\n\n' +
+          'Lacak progres & unduh file selesai di:\n' + trackUrl;
+        sendWaViaGateway(cleanWa, waMsg, secrets);
+      }
+    }
+  } catch (notifyErr) {
+    console.error('Public submit notify error (non-blocking):', notifyErr);
+  }
+
+  return jsonResponse({
+    success: true,
+    id: record.id,
+    trackingCode: trackingCode,
+    trackingToken: trackingToken,
+    record: sanitizePublicLayanan(record, null)
+  });
+}
+
+function handlePublicTrackLayanan(code, token, verify) {
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (!cleanCode) {
+    return jsonResponse({ success: false, error: 'Kode tracking wajib diisi.' });
+  }
+
+  const cache = CacheService.getScriptCache();
+  const failKey = 'LAYANAN_TRACK_FAIL_' + cleanCode.replace(/[^A-Z0-9_-]/g, '_');
+  const failCount = parseInt(cache.get(failKey) || '0', 10);
+  if (failCount >= 10) {
+    return jsonResponse({ success: false, unauthorized: true, error: 'Terlalu banyak percobaan verifikasi gagal. Coba lagi 10 menit.' });
+  }
+
+  const records = readTableRaw('LayananSurat');
+  const rec = records.find(function (r) {
+    return String((r && r.trackingCode) || '').trim().toUpperCase() === cleanCode ||
+           String((r && r.id) || '').trim().toUpperCase() === cleanCode;
+  });
+
+  if (!rec) {
+    cache.put(failKey, String(failCount + 1), LOCKOUT_TTL_SEC);
+    return jsonResponse({ success: false, error: 'Kode tracking tidak ditemukan.' });
+  }
+
+  if (!verifyLayananPublicAccess(rec, token, verify)) {
+    cache.put(failKey, String(failCount + 1), LOCKOUT_TTL_SEC);
+    return jsonResponse({
+      success: false,
+      unauthorized: true,
+      error: 'Verifikasi gagal. Gunakan tautan tracking resmi atau masukkan 4 digit terakhir Nomor WA / NIK pemohon.'
+    });
+  }
+
+  cache.remove(failKey);
+  let linkedDoc = null;
+  if (rec.linkedDocId) {
+    const docs = readTableRaw('Documents');
+    linkedDoc = docs.find(function (d) { return String(d.id) === String(rec.linkedDocId); }) || null;
+  }
+
+  return jsonResponse({
+    success: true,
+    request: sanitizePublicLayanan(rec, linkedDoc)
+  });
+}
+
+function handlePublicUploadRevisi(payload) {
+  if (!payload || !payload.code) {
+    return jsonResponse({ success: false, error: 'Kode tracking wajib diisi.' });
+  }
+  const cleanCode = String(payload.code).trim().toUpperCase();
+  const records = readTableRaw('LayananSurat');
+  const rec = records.find(function (r) {
+    return String((r && r.trackingCode) || '').trim().toUpperCase() === cleanCode ||
+           String((r && r.id) || '').trim().toUpperCase() === cleanCode;
+  });
+
+  if (!rec) {
+    return jsonResponse({ success: false, error: 'Permohonan tidak ditemukan.' });
+  }
+  if (!verifyLayananPublicAccess(rec, payload.token, payload.verify)) {
+    return jsonResponse({ success: false, unauthorized: true, error: 'Verifikasi token/identitas tidak valid.' });
+  }
+  if (rec.status !== 'revisi') {
+    return jsonResponse({ success: false, error: 'Permohonan ini tidak sedang dalam status Perlu Kelengkapan / Revisi.' });
+  }
+
+  if (payload.lampiranBase64) {
+    rec.lampiranBase64 = payload.lampiranBase64;
+    if (payload.lampiranFileName) {
+      rec.lampiranFileName = String(payload.lampiranFileName).trim().substring(0, 150);
+    }
+    processLayananFiles(rec);
+  }
+
+  const nowIso = new Date().toISOString();
+  rec.status = 'masuk';
+  rec.catatanRevisi = '';
+  rec.updatedAt = nowIso;
+  if (!Array.isArray(rec.timeline)) rec.timeline = [];
+  rec.timeline.push({
+    status: 'masuk',
+    label: 'Pemohon Melengkapi Berkas Revisi',
+    at: nowIso,
+    by: rec.pemohonNama,
+    note: String(payload.catatan || 'Berkas tambahan diunggah pemohon').trim().substring(0, 500)
+  });
+
+  handleUpdateGeneric('LayananSurat', rec);
+  logAudit('LAYANAN_PUBLIC_REVISI', rec.pemohonEmail, rec.trackingCode);
+
+  return jsonResponse({
+    success: true,
+    request: sanitizePublicLayanan(rec, null)
+  });
 }
 
 // ============================================================================

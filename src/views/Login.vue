@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, RouterLink } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { usePlatform } from '../composables/usePlatform.js'
 
@@ -140,7 +140,22 @@ async function handleLogin() {
           </form>
         </div>
 
-        <p class="text-center text-xs text-gray-400 mt-6">
+        <!-- Portal Layanan Surat & Tracking Tanpa Login -->
+        <div class="mt-4 p-4 rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 shadow-sm space-y-2.5">
+          <p class="text-xs font-semibold text-gray-600 dark:text-slate-300 text-center">
+            Portal Dosen / Tendik (Tanpa Login)
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <RouterLink to="/layanan-surat" class="btn-secondary text-xs justify-center py-2">
+              Ajukan Surat (Tanpa Login)
+            </RouterLink>
+            <RouterLink to="/tracking" class="btn-secondary text-xs justify-center py-2">
+              Lacak Status Surat
+            </RouterLink>
+          </div>
+        </div>
+
+        <p class="text-center text-xs text-gray-400 mt-5">
           &copy; 2025 Yayasan Sapta Bakti Pendidikan — UNIVSM
         </p>
       </div>

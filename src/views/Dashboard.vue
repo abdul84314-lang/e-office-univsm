@@ -1,14 +1,22 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { useDocumentsStore } from '../stores/documents.js'
 import { useSppdStore } from '../stores/sppd.js'
+import { useLayananSuratStore } from '../stores/layananSurat.js'
 import StatusBadge from '../components/common/StatusBadge.vue'
 
 const auth = useAuthStore()
 const docStore = useDocumentsStore()
 const sppdStore = useSppdStore()
+const layananStore = useLayananSuratStore()
+
+onMounted(() => {
+  if (!layananStore.requests.length) {
+    layananStore.fetchRequests()
+  }
+})
 
 const stats = computed(() => {
   const docs = docStore.documents
@@ -76,6 +84,32 @@ const recentDocs = computed(() => docStore.sortedDocuments.slice(0, 5))
           <p class="text-xl sm:text-2xl font-bold text-gray-900">{{ stat.value }}</p>
           <p class="text-[11px] sm:text-xs text-gray-500 font-medium truncate">{{ stat.label }}</p>
         </div>
+      </div>
+    </div>
+
+    <!-- Ringkasan Layanan & Tracking Surat Rektor -->
+    <div class="card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-l-4 border-l-primary-700">
+      <div class="space-y-1">
+        <h2 class="font-bold text-sm sm:text-base text-gray-900 dark:text-white">
+          Layanan &amp; Tracking Permohonan Surat Rektor
+        </h2>
+        <p class="text-xs sm:text-sm text-gray-600 dark:text-slate-300">
+          Permohonan aktif: <strong>{{ layananStore.activeCount }}</strong>
+          &bull; Menunggu TTD Rektor: <strong class="text-purple-700 dark:text-gold-400">{{ layananStore.waitingTtdCount }}</strong>
+          &bull; Butuh Telaah: <strong>{{ layananStore.waitingTelaahCount }}</strong>
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2 shrink-0">
+        <RouterLink to="/layanan" class="btn-primary text-xs">
+          Kelola Layanan Surat
+        </RouterLink>
+        <RouterLink
+          v-if="layananStore.waitingTtdCount > 0 && (auth.isPimpinan || auth.isAdmin)"
+          to="/layanan?filter=menunggu_ttd"
+          class="btn-secondary text-xs"
+        >
+          Antrean TTD Rektor ({{ layananStore.waitingTtdCount }})
+        </RouterLink>
       </div>
     </div>
 

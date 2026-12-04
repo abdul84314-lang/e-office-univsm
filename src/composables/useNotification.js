@@ -315,6 +315,82 @@ export function buildSuratKeluarWaText(doc, stageLabel, appLink) {
   return msg
 }
 
+export function buildLayananStatusEmailHtml(req, stageLabel, trackingLink, note = '') {
+  const baseUrl = sanitizeHttpUrl(getAppBaseUrl())
+  const logoUrl = sanitizeHttpUrl(`${baseUrl}/logo.png`)
+  const safeTrackLink = sanitizeHttpUrl(trackingLink) || baseUrl
+  const safeFinalUrl = sanitizeHttpUrl(req?.finalDriveDownloadUrl || req?.finalDriveViewUrl)
+
+  const statusColor = req?.status === 'selesai'
+    ? 'background:#dcfce7;color:#166534;'
+    : req?.status === 'revisi' || req?.status === 'ditolak'
+      ? 'background:#fef3c7;color:#92400e;'
+      : 'background:#dbeafe;color:#1e40af;'
+
+  const downloadBtn = req?.status === 'selesai' && safeFinalUrl
+    ? `<a href="${safeFinalUrl}" style="display:inline-block;padding:10px 18px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;margin-left:8px;">Unduh PDF Surat Resmi</a>`
+    : ''
+
+  const noteRow = note
+    ? `<tr><td style="padding:6px 0;color:#6b7280;vertical-align:top;">Catatan</td><td style="padding:6px 0;color:#92400e;font-weight:600;">${escapeHtml(note)}</td></tr>`
+    : ''
+
+  return `
+  <div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#111827;background:#f9fafb;padding:20px;">
+    <div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:24px;">
+      <table style="width:100%;border-collapse:collapse;border-bottom:2px solid #e5e7eb;margin-bottom:16px;">
+        <tr>
+          <td style="width:56px;padding-bottom:12px;vertical-align:middle;">
+            <img src="${logoUrl}" alt="Logo UNIVSM" width="48" height="48" style="display:block;width:48px;height:48px;object-fit:contain;" />
+          </td>
+          <td style="padding-bottom:12px;vertical-align:middle;">
+            <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:0.5px;">Layanan &amp; Tracking Surat Rektor — UNIVSM</div>
+            <h2 style="margin:4px 0 0;color:#1e3a8a;font-size:17px;">Pembaruan Status Permohonan Surat</h2>
+          </td>
+        </tr>
+      </table>
+
+      <p style="font-size:13px;margin:0 0 12px;">Yth. <strong>${escapeHtml(req?.pemohonNama || '-')}</strong> (${escapeHtml(req?.pemohonUnit || '-')}),</p>
+      <p style="font-size:13px;margin:0 0 14px;">
+        Status permohonan surat Anda kini berada pada tahap:
+        <span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:bold;${statusColor}">${escapeHtml(stageLabel)}</span>
+      </p>
+
+      <table style="width:100%;border-collapse:collapse;font-size:13px;border-top:1px solid #f3f4f6;">
+        <tr><td style="padding:6px 0;color:#6b7280;width:150px;">Kode Tracking</td><td style="padding:6px 0;font-weight:bold;">${escapeHtml(req?.trackingCode || req?.id)}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280;">Jenis Surat</td><td style="padding:6px 0;">${escapeHtml(req?.jenisSurat || '-')}</td></tr>
+        <tr><td style="padding:6px 0;color:#6b7280;">Perihal</td><td style="padding:6px 0;font-weight:bold;">${escapeHtml(req?.perihal || '-')}</td></tr>
+        ${req?.nomorSurat ? `<tr><td style="padding:6px 0;color:#6b7280;">Nomor Surat</td><td style="padding:6px 0;font-weight:bold;">${escapeHtml(req.nomorSurat)}</td></tr>` : ''}
+        ${noteRow}
+      </table>
+
+      <div style="margin-top:20px;">
+        <a href="${safeTrackLink}" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;font-size:13px;">
+          Lacak Progres Surat
+        </a>
+        ${downloadBtn}
+      </div>
+    </div>
+  </div>`
+}
+
+export function buildLayananStatusWaText(req, stageLabel, trackingLink, note = '') {
+  let msg = `*UPDATE TRACKING SURAT - E-OFFICE UNIVSM*\n`
+  msg += `━━━━━━━━━━━━━━━━━━━\n`
+  msg += `Yth. *${req?.pemohonNama || '-'}*,\n`
+  msg += `*Kode Tracking:* ${req?.trackingCode || req?.id}\n`
+  msg += `*Jenis Surat:* ${req?.jenisSurat || '-'}\n`
+  msg += `*Perihal:* ${req?.perihal || '-'}\n`
+  if (req?.nomorSurat) msg += `*Nomor Surat:* ${req.nomorSurat}\n`
+  msg += `*Status Terkini:* *${stageLabel}*\n`
+  if (note) msg += `*Catatan:* ${note}\n`
+  msg += `\n🔗 *Lacak Progres:* ${trackingLink}`
+  if (req?.status === 'selesai' && (req?.finalDriveDownloadUrl || req?.finalDriveViewUrl)) {
+    msg += `\n📄 *Unduh Surat Resmi:* ${req.finalDriveDownloadUrl || req.finalDriveViewUrl}`
+  }
+  return msg
+}
+
 /**
  * Mengirim notifikasi ke backend GAS v7 (Email otomatis + WA Gateway jika token tersedia)
  * Tidak memblokir UI secara berlebihan dan mengembalikan hasil log.

@@ -27,6 +27,7 @@ const navItems = computed(() => {
       items: [
         { name: 'Surat Masuk', to: '/surat-masuk', icon: 'inbox' },
         { name: 'Surat Keluar', to: '/surat-keluar', icon: 'envelope' },
+        { name: 'Layanan Surat', to: '/layanan', icon: 'document' },
       ],
     }
   ]
@@ -46,6 +47,7 @@ const navItems = computed(() => {
     items.push({
       group: 'Panel Pimpinan',
       items: [
+        { name: 'Permohonan TTD Rektor', to: '/layanan?filter=menunggu_ttd', icon: 'document' },
         { name: 'Butuh Verifikasi', to: '/surat-keluar?filter=need_verifikasi', icon: 'document' },
         { name: 'Butuh Pengesahan / TTE', to: '/surat-keluar?filter=need_tte', icon: 'office' },
         { name: 'Disposisi Masuk', to: '/surat-masuk?filter=action_needed', icon: 'inbox' },
