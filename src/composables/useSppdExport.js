@@ -126,18 +126,38 @@ function resolveKop(unitId) {
 }
 
 function wrapTextLines(text, font, fontSize, maxWidth) {
-  const paragraphs = cleanAscii(text).split(/\r?\n/)
+  const rawParagraphs = String(text ?? '').split(/\r?\n/)
   const lines = []
-  for (const p of paragraphs) {
+  const safeMax = Math.max(12, maxWidth)
+  for (const rawP of rawParagraphs) {
+    const p = cleanAscii(rawP)
     if (!p.trim()) {
       lines.push('')
       continue
     }
-    const words = p.split(/\s+/)
+    const words = p.trim().split(/\s+/)
     let line = ''
     for (const w of words) {
+      if (font.widthOfTextAtSize(w, fontSize) > safeMax) {
+        if (line) {
+          lines.push(line)
+          line = ''
+        }
+        let chunk = ''
+        for (const ch of w) {
+          const testChunk = chunk + ch
+          if (font.widthOfTextAtSize(testChunk, fontSize) > safeMax && chunk) {
+            lines.push(chunk)
+            chunk = ch
+          } else {
+            chunk = testChunk
+          }
+        }
+        line = chunk
+        continue
+      }
       const test = line ? `${line} ${w}` : w
-      if (font.widthOfTextAtSize(test, fontSize) > maxWidth && line) {
+      if (font.widthOfTextAtSize(test, fontSize) > safeMax && line) {
         lines.push(line)
         line = w
       } else {
@@ -257,20 +277,25 @@ export async function buildSppdDocumentPdfBytes(sppd, calc) {
       no: '1.',
       label: ['Pejabat berwenang yang', 'memberi perintah'],
       valLines: [
-        `Nama    : ${pejabat.nama}`,
-        `Jabatan : ${pejabat.jabatan}`,
-        `NIK/NIP : ${pejabat.nik}`,
+        ...wrapTextLines(`Nama    : ${pejabat.nama}`, times, 9.5, col3W - 12),
+        ...wrapTextLines(`Jabatan : ${pejabat.jabatan}`, times, 9.5, col3W - 12),
+        ...wrapTextLines(`NIK/NIP : ${pejabat.nik}`, times, 9.5, col3W - 12),
       ],
     },
     {
       no: '2.',
       label: ['Pegawai yang diperintahkan'],
       valLines: [
-        `Nama    : ${mainTraveler.nama}`,
-        `Jabatan : ${mainTraveler.jabatan}`,
-        `NIK/NIP : ${mainTraveler.nip}`,
+        ...wrapTextLines(`Nama    : ${mainTraveler.nama}`, timesBold, 9.5, col3W - 12),
+        ...wrapTextLines(`Jabatan : ${mainTraveler.jabatan}`, times, 9.5, col3W - 12),
+        ...wrapTextLines(`NIK/NIP : ${mainTraveler.nip}`, times, 9.5, col3W - 12),
         ...(travelers.length > 1
-          ? ['Pengikut:', ...travelers.slice(1).map((t, i) => `${i + 1}. ${t.nama} (${t.jabatan})`)]
+          ? [
+              'Pengikut:',
+              ...travelers.slice(1).flatMap((t, i) =>
+                wrapTextLines(`${i + 1}. ${t.nama} (${t.jabatan})`, times, 9.5, col3W - 12)
+              ),
+            ]
           : []),
       ],
     },
@@ -438,8 +463,24 @@ export async function exportSppdDocumentPdf(sppd, calc) {
 }
 
 // ============================================================================
-// FILE 2A: EXPORT RINCIAN PERHITUNGAN BIAYA SPPD (PDF)
+// FILE 2A: EXPORT RINCIAN PERHITUNGAN BIAYA SPPD (PDF RAB — TANPA BLOK TTD)
 // ============================================================================
+function drawAlignedCellLines(page, lines, { x, w, topY, size, font, color, align = 'left', padX = 5, padY = 6, lineH = 10.5 }) {
+  lines.forEach((ln, idx) => {
+    const safe = cleanAscii(ln)
+    if (!safe) return
+    const textW = font.widthOfTextAtSize(safe, size)
+    let drawX = x + padX
+    if (align === 'right') {
+      drawX = Math.max(x + padX, x + w - padX - textW)
+    } else if (align === 'center') {
+      drawX = x + Math.max(padX, (w - textW) / 2)
+    }
+    const drawY = topY - padY - size * 0.85 - idx * lineH
+    page.drawText(safe, { x: drawX, y: drawY, size, font, color })
+  })
+}
+
 export async function buildSppdCalculationPdfBytes(sppd, calc) {
   const pdfDoc = await PDFDocument.create()
   const times = await pdfDoc.embedFont(StandardFonts.TimesRoman)
@@ -450,13 +491,12 @@ export async function buildSppdCalculationPdfBytes(sppd, calc) {
 
   const kop = resolveKop(sppd?.unitId || 'rektor')
   const logoImg = await loadLogoPng(pdfDoc)
-  const pejabat = getPejabatBerwenang(sppd)
   const travelers = normalizeTravelers(sppd)
-  const mainTraveler = travelers[0]
 
   const pageWidth = 595.28
   const pageHeight = 841.89
   const marginX = 46
+  const bottomMargin = 54
   const contentW = pageWidth - marginX * 2
 
   let page = pdfDoc.addPage([pageWidth, pageHeight])
@@ -490,122 +530,257 @@ export async function buildSppdCalculationPdfBytes(sppd, calc) {
       y -= 12.5
     }
   }
-  y -= 8
+  y -= 10
 
-  // Tabel A: Rincian Uang Harian Per Pelaksana
+  const ensureSpace = (neededH, onBreakRepeat = null) => {
+    if (y - neededH < bottomMargin) {
+      page = pdfDoc.addPage([pageWidth, pageHeight])
+      y = pageHeight - 48
+      if (typeof onBreakRepeat === 'function') {
+        onBreakRepeat()
+      }
+    }
+  }
+
+  const drawTableRow = ({
+    cols,
+    alignments,
+    cells,
+    isHeader = false,
+    isTotal = false,
+    isZebra = false,
+    mergeLeftCols = 0,
+    fontSize = 8,
+    padX = 5,
+    padY = 6,
+    lineH = 10.5,
+    minH = 22,
+    onBreakRepeat = null,
+  }) => {
+    const f = isHeader || isTotal ? helveticaBold : helvetica
+    const textCol = isHeader ? rgb(1, 1, 1) : rgb(0.09, 0.09, 0.09)
+    const bgCol = isHeader
+      ? rgb(0.12, 0.23, 0.54)
+      : isTotal
+        ? rgb(0.92, 0.98, 0.94)
+        : isZebra
+          ? rgb(0.975, 0.98, 0.995)
+          : rgb(1, 1, 1)
+
+    // Pre-wrap each cell (taking merged width into account for total row label)
+    const wrappedCells = cells.map((txt, idx) => {
+      let cellW = cols[idx]
+      if (isTotal && mergeLeftCols > 1 && idx === 0) {
+        cellW = cols.slice(0, mergeLeftCols).reduce((sum, w) => sum + w, 0)
+      } else if (isTotal && mergeLeftCols > 1 && idx > 0 && idx < mergeLeftCols) {
+        return []
+      }
+      return wrapTextLines(txt, f, fontSize, cellW - padX * 2)
+    })
+
+    const maxLines = Math.max(1, ...wrappedCells.map(arr => arr.length))
+    const rowH = Math.max(minH, maxLines * lineH + padY * 2)
+
+    ensureSpace(rowH, onBreakRepeat)
+
+    const bot = y - rowH
+    page.drawRectangle({
+      x: marginX,
+      y: bot,
+      width: contentW,
+      height: rowH,
+      color: bgCol,
+      borderColor: rgb(0.32, 0.37, 0.47),
+      borderWidth: 0.7,
+    })
+
+    let cx = marginX
+    for (let idx = 0; idx < cols.length; idx++) {
+      const colW = cols[idx]
+      const nextX = cx + colW
+
+      if (!(isTotal && mergeLeftCols > 1 && idx > 0 && idx < mergeLeftCols)) {
+        const drawW = (isTotal && mergeLeftCols > 1 && idx === 0)
+          ? cols.slice(0, mergeLeftCols).reduce((sum, w) => sum + w, 0)
+          : colW
+        const align = isHeader
+          ? (idx === 0 || alignments[idx] === 'center' ? 'center' : alignments[idx])
+          : (alignments[idx] || 'left')
+
+        drawAlignedCellLines(page, wrappedCells[idx], {
+          x: cx,
+          w: drawW,
+          topY: y,
+          size: fontSize,
+          font: f,
+          color: textCol,
+          align,
+          padX,
+          padY,
+          lineH,
+        })
+      }
+
+      const skipDivider = isTotal && mergeLeftCols > 1 && idx < mergeLeftCols - 1
+      if (idx < cols.length - 1 && !skipDivider) {
+        page.drawLine({
+          start: { x: nextX, y },
+          end: { x: nextX, y: bot },
+          thickness: 0.6,
+          color: rgb(0.45, 0.5, 0.6),
+        })
+      }
+      cx = nextX
+    }
+
+    y = bot
+  }
+
+  // Tabel A: Rincian Uang Harian Per Pelaksana (contentW = 503.28)
   page.drawText('A. Rincian Uang Harian Per Pelaksana', { x: marginX, y, size: 9.5, font: helveticaBold })
   y -= 8
 
-  const colsA = [24, 150, 95, 78, 35, contentW - (24 + 150 + 95 + 78 + 35)]
-  const headersA = ['No', 'Nama Pelaksana / NIK', 'Kategori SPPD', 'Tarif/Hari', 'Hari', 'Subtotal (Rp)']
+  const colsA = [24, 172, 128, 68, 32, contentW - 424]
+  const alignA = ['center', 'left', 'left', 'right', 'center', 'right']
+  const headersA = ['No', 'Nama Pelaksana & NIK/NIP', 'Kategori SPPD', 'Tarif/Hari', 'Hari', 'Subtotal (Rp)']
 
-  const drawRowA = (cells, isHeader = false, isTotal = false) => {
-    const h = isHeader ? 20 : 24
-    const bot = y - h
-    page.drawRectangle({
-      x: marginX,
-      y: bot,
-      width: contentW,
-      height: h,
-      color: isHeader ? rgb(0.12, 0.23, 0.54) : isTotal ? rgb(0.95, 0.96, 0.99) : rgb(1, 1, 1),
-      borderColor: rgb(0.3, 0.35, 0.45),
-      borderWidth: 0.7,
-    })
-    let cx = marginX
-    cells.forEach((txt, idx) => {
-      const f = isHeader || isTotal ? helveticaBold : helvetica
-      const col = isHeader ? rgb(1, 1, 1) : rgb(0.1, 0.1, 0.1)
-      const safe = cleanAscii(txt).slice(0, 40)
-      page.drawText(safe, { x: cx + 4, y: y - (isHeader ? 13 : 15), size: 8, font: f, color: col })
-      cx += colsA[idx]
-      if (idx < cells.length - 1) {
-        page.drawLine({ start: { x: cx, y }, end: { x: cx, y: bot }, thickness: 0.6, color: rgb(0.4, 0.45, 0.55) })
-      }
-    })
-    y = bot
-  }
-
-  drawRowA(headersA, true)
-  travelers.forEach((t, idx) => {
-    drawRowA([
-      String(idx + 1),
-      `${t.nama} (${t.nip})`,
-      t.roleLabel,
-      formatRp(t.uangHarianSatuan),
-      String(t.jumlahHari),
-      formatRp(t.subtotalUangHarian),
-    ])
+  const drawHeaderA = () => drawTableRow({
+    cols: colsA,
+    alignments: alignA,
+    cells: headersA,
+    isHeader: true,
+    fontSize: 8,
+    padX: 5,
+    padY: 5,
+    lineH: 10,
+    minH: 20,
   })
-  drawRowA(['', 'Total Uang Harian Seluruh Pelaksana', '', '', '', formatRp(calc?.totalUangHarian || 0)], false, true)
-  y -= 16
+
+  drawHeaderA()
+  travelers.forEach((t, idx) => {
+    const namaNikCell = t.nip && t.nip !== '-' ? `${t.nama}\nNIK/NIP: ${t.nip}` : t.nama
+    drawTableRow({
+      cols: colsA,
+      alignments: alignA,
+      cells: [
+        String(idx + 1),
+        namaNikCell,
+        t.roleLabel,
+        formatRp(t.uangHarianSatuan),
+        String(t.jumlahHari),
+        formatRp(t.subtotalUangHarian),
+      ],
+      isZebra: idx % 2 === 1,
+      fontSize: 8,
+      padX: 5,
+      padY: 5.5,
+      lineH: 10.5,
+      minH: 22,
+      onBreakRepeat: drawHeaderA,
+    })
+  })
+  drawTableRow({
+    cols: colsA,
+    alignments: alignA,
+    cells: ['Total Uang Harian Seluruh Pelaksana', '', '', '', '', formatRp(calc?.totalUangHarian || 0)],
+    isTotal: true,
+    mergeLeftCols: 5,
+    fontSize: 8.2,
+    padX: 6,
+    padY: 6,
+    lineH: 10.5,
+    minH: 22,
+  })
+  y -= 18
 
   // Tabel B: Rekapitulasi Biaya Perjalanan Dinas
+  ensureSpace(90)
   page.drawText('B. Rekapitulasi Pagu & Biaya Perjalanan Dinas', { x: marginX, y, size: 9.5, font: helveticaBold })
   y -= 8
 
-  const colsB = [24, 240, 120, contentW - 384]
-  const drawRowB = (cells, isHeader = false, isTotal = false) => {
-    const h = 21
-    const bot = y - h
-    page.drawRectangle({
-      x: marginX,
-      y: bot,
-      width: contentW,
-      height: h,
-      color: isHeader ? rgb(0.12, 0.23, 0.54) : isTotal ? rgb(0.92, 0.98, 0.94) : rgb(1, 1, 1),
-      borderColor: rgb(0.3, 0.35, 0.45),
-      borderWidth: 0.7,
-    })
-    let cx = marginX
-    cells.forEach((txt, idx) => {
-      const f = isHeader || isTotal ? helveticaBold : helvetica
-      const col = isHeader ? rgb(1, 1, 1) : rgb(0.08, 0.08, 0.08)
-      page.drawText(cleanAscii(txt).slice(0, 52), { x: cx + 4, y: y - 14, size: 8.2, font: f, color: col })
-      cx += colsB[idx]
-      if (idx < cells.length - 1) {
-        page.drawLine({ start: { x: cx, y }, end: { x: cx, y: bot }, thickness: 0.6, color: rgb(0.4, 0.45, 0.55) })
-      }
-    })
-    y = bot
-  }
+  const colsB = [24, 185, 194, contentW - 403]
+  const alignB = ['center', 'left', 'left', 'right']
+  const headersB = ['No', 'Komponen Biaya', 'Keterangan', 'Jumlah (Rp)']
+  const drawHeaderB = () => drawTableRow({
+    cols: colsB,
+    alignments: alignB,
+    cells: headersB,
+    isHeader: true,
+    fontSize: 8.2,
+    padX: 5,
+    padY: 5,
+    lineH: 10.5,
+    minH: 20,
+  })
 
   const maxHotel = getPenginapanMax(sppd?.zoneId, travelers[0].sppdRole)
-  drawRowB(['No', 'Komponen Biaya', 'Keterangan', 'Jumlah (Rp)'], true)
-  drawRowB(['1', 'Total Uang Harian', `${travelers.length} orang x ${sppd?.jumlahHari || 1} hari`, formatRp(calc?.totalUangHarian || 0)])
-  drawRowB(['2', 'Biaya Transportasi', calc?.transportMode === 'operasional' ? 'Operasional Kampus' : 'Real Cost', formatRp(calc?.biayaTransport || 0)])
-  drawRowB(['3', 'Biaya Penginapan', maxHotel ? `Maks ${formatRp(maxHotel)}/malam` : 'Rumah Singgah / 0', formatRp(calc?.biayaPenginapan || 0)])
-  drawRowB(['', 'TOTAL BIAYA / PAGU SPPD', '', formatRp(calc?.totalPagu || 0)], false, true)
-  y -= 14
-
-  page.drawText(cleanAscii(`Terbilang : # ${terbilangRupiah(calc?.totalPagu || 0)} #`), { x: marginX, y, size: 9, font: timesBold })
-  y -= 13
-  for (const ln of wrapTextLines(`Catatan Standar YSBP: ${zoneNote}`, helvetica, 8, contentW)) {
-    page.drawText(ln, { x: marginX, y, size: 8, font: helvetica, color: rgb(0.3, 0.3, 0.3) })
-    y -= 11
-  }
-
-  // 3-Column Signatures (add continuation page if remaining space is tight)
-  if (y < 140) {
-    page = pdfDoc.addPage([pageWidth, pageHeight])
-    y = pageHeight - 60
-  } else {
-    y = Math.min(y - 24, 175)
-  }
-  const colW = contentW / 3
-  const sigCols = [
-    { title: 'Mengetahui / Memberi Perintah,', role: pejabat.jabatan, name: pejabat.nama, sub: `NIK. ${pejabat.nik}` },
-    { title: 'Diperiksa Bagian Keuangan,', role: 'Bendahara / Keuangan', name: '( .............................. )', sub: '' },
-    { title: 'Pelaksana Perjalanan Dinas,', role: mainTraveler.jabatan, name: mainTraveler.nama, sub: `NIK/NIP. ${mainTraveler.nip}` },
+  drawHeaderB()
+  const rekapRows = [
+    ['1', 'Total Uang Harian', `${travelers.length} orang x ${sppd?.jumlahHari || 1} hari`, formatRp(calc?.totalUangHarian || 0)],
+    ['2', 'Biaya Transportasi', calc?.transportMode === 'operasional' ? 'Operasional Kampus' : 'Real Cost (Lampirkan Bukti)', formatRp(calc?.biayaTransport || 0)],
+    ['3', 'Biaya Penginapan', maxHotel ? `Plafon maks ${formatRp(maxHotel)}/malam` : 'Rumah Singgah / Rp 0', formatRp(calc?.biayaPenginapan || 0)],
   ]
-  sigCols.forEach((sc, idx) => {
-    const sx = marginX + idx * colW
-    page.drawText(cleanAscii(sc.title), { x: sx, y, size: 8, font: helvetica })
-    page.drawText(cleanAscii(sc.role), { x: sx, y: y - 11, size: 8, font: helveticaBold })
-    page.drawText(cleanAscii(sc.name).slice(0, 30), { x: sx, y: y - 55, size: 8, font: helveticaBold })
-    if (sc.sub) {
-      page.drawText(cleanAscii(sc.sub).slice(0, 30), { x: sx, y: y - 66, size: 7.5, font: helvetica })
-    }
+  rekapRows.forEach((rowCells, idx) => {
+    drawTableRow({
+      cols: colsB,
+      alignments: alignB,
+      cells: rowCells,
+      isZebra: idx % 2 === 1,
+      fontSize: 8.2,
+      padX: 5,
+      padY: 5.5,
+      lineH: 10.5,
+      minH: 21,
+      onBreakRepeat: drawHeaderB,
+    })
   })
+  drawTableRow({
+    cols: colsB,
+    alignments: alignB,
+    cells: ['TOTAL BIAYA / PAGU SPPD', '', '', formatRp(calc?.totalPagu || 0)],
+    isTotal: true,
+    mergeLeftCols: 3,
+    fontSize: 8.5,
+    padX: 6,
+    padY: 6,
+    lineH: 11,
+    minH: 23,
+  })
+  y -= 16
+
+  // Kotak Terbilang & Catatan Resmi YSBP (Tanpa Blok TTD)
+  const terbilangLines = wrapTextLines(`Terbilang : # ${terbilangRupiah(calc?.totalPagu || 0)} #`, timesBold, 9.2, contentW - 18)
+  const noteLines = wrapTextLines(`Catatan Standar YSBP : ${zoneNote}`, helvetica, 8.2, contentW - 18)
+  const boxH = 12 + terbilangLines.length * 12 + 4 + noteLines.length * 11 + 8
+  ensureSpace(boxH + 40)
+
+  const boxBot = y - boxH
+  page.drawRectangle({
+    x: marginX,
+    y: boxBot,
+    width: contentW,
+    height: boxH,
+    color: rgb(0.97, 0.985, 0.975),
+    borderColor: rgb(0.75, 0.84, 0.78),
+    borderWidth: 0.7,
+  })
+  let by = y - 14
+  for (const ln of terbilangLines) {
+    page.drawText(ln, { x: marginX + 9, y: by, size: 9.2, font: timesBold, color: rgb(0.06, 0.2, 0.1) })
+    by -= 12
+  }
+  by -= 3
+  for (const ln of noteLines) {
+    page.drawText(ln, { x: marginX + 9, y: by, size: 8.2, font: helvetica, color: rgb(0.28, 0.28, 0.28) })
+    by -= 11
+  }
+
+  y = boxBot - 16
+  const footerNote = `Lampiran Rincian Perhitungan Biaya (RAB) ini merupakan bagian tidak terpisahkan dari SPPD Nomor ${sppd?.nomorSurat || sppd?.id || '-'} yang telah disahkan sesuai SOP SPPD Universitas Sapta Mandiri.`
+  for (const ln of wrapTextLines(footerNote, helvetica, 7.8, contentW)) {
+    page.drawText(ln, { x: marginX, y, size: 7.8, font: helvetica, color: rgb(0.42, 0.45, 0.5) })
+    y -= 10
+  }
 
   return pdfDoc.save()
 }
@@ -682,20 +857,18 @@ export function buildSppdCalculationExcelBytes(sppd, calc) {
   ])
 
   aoa.push([])
-  aoa.push(['Mengetahui / Memberi Perintah,', '', 'Diperiksa Bagian Keuangan,', '', 'Pelaksana Utama,'])
-  aoa.push([pejabat.jabatan, '', 'Bendahara / Keuangan', '', travelers[0].jabatan])
-  aoa.push([])
-  aoa.push([])
-  aoa.push([pejabat.nama, '', '( .............................. )', '', travelers[0].nama])
-  aoa.push([`NIK. ${pejabat.nik}`, '', '', '', `NIK/NIP. ${travelers[0].nip}`])
+  const noteRowIdx = aoa.length
+  aoa.push([
+    `Lampiran Rincian Perhitungan Biaya (RAB) SPPD Nomor ${sppd?.nomorSurat || sppd?.id || '-'} — Pengesahan tanda tangan merujuk pada dokumen SPPD sesuai SOP UNIVSM.`,
+  ])
 
   const ws1 = XLSX.utils.aoa_to_sheet(aoa)
   ws1['!cols'] = [
     { wch: 6 },
-    { wch: 34 },
-    { wch: 22 },
+    { wch: 36 },
     { wch: 24 },
     { wch: 26 },
+    { wch: 36 },
     { wch: 22 },
     { wch: 13 },
     { wch: 24 },
@@ -706,6 +879,7 @@ export function buildSppdCalculationExcelBytes(sppd, calc) {
     { s: { r: 7, c: 1 }, e: { r: 7, c: 7 } },
     { s: { r: 8, c: 1 }, e: { r: 8, c: 7 } },
     { s: { r: 10, c: 0 }, e: { r: 10, c: 7 } },
+    { s: { r: noteRowIdx, c: 0 }, e: { r: noteRowIdx, c: 7 } },
   ]
 
   // Format numeric currency cells on sheet 1
