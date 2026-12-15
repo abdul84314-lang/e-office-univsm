@@ -1,5 +1,5 @@
 ﻿<script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSppdStore } from '../../stores/sppd.js'
 import { useAuthStore } from '../../stores/auth.js'
@@ -25,12 +25,37 @@ const sppd = computed(() => sppdStore.sppdList.find(s => s.id === props.id))
 const calc = computed(() => sppd.value ? sppdStore.getCalc(sppd.value) : null)
 const travelerBreakdown = computed(() => sppd.value ? normalizeTravelers(sppd.value) : [])
 const isExporting = ref(false)
+const exportNotice = ref('')
+const exportError = ref('')
+let noticeTimer = null
+
+onMounted(() => {
+  if (!sppdStore.sppdList.length) {
+    sppdStore.fetchSPPDs()
+  }
+})
+
+function setNotice(msg) {
+  exportError.value = ''
+  exportNotice.value = msg
+  if (noticeTimer) clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { exportNotice.value = '' }, 5000)
+}
+
+function handleExportError(label, err) {
+  console.error(label, err)
+  exportNotice.value = ''
+  exportError.value = `Gagal mengekspor ${label}: ${err?.message || err}`
+}
 
 async function handleDownloadSppdPdf() {
   if (!sppd.value || !calc.value) return
   isExporting.value = true
   try {
     await exportSppdDocumentPdf(sppd.value, calc.value)
+    setNotice('File PDF SPPD berhasil disiapkan dan diunduh.')
+  } catch (err) {
+    handleExportError('SPPD PDF', err)
   } finally {
     isExporting.value = false
   }
@@ -38,7 +63,12 @@ async function handleDownloadSppdPdf() {
 
 function handleDownloadCalcExcel() {
   if (!sppd.value || !calc.value) return
-  exportSppdCalculationExcel(sppd.value, calc.value)
+  try {
+    exportSppdCalculationExcel(sppd.value, calc.value)
+    setNotice('File Perhitungan Biaya (.xlsx) berhasil disiapkan dan diunduh.')
+  } catch (err) {
+    handleExportError('Perhitungan Excel (.xlsx)', err)
+  }
 }
 
 async function handleDownloadCalcPdf() {
@@ -46,6 +76,9 @@ async function handleDownloadCalcPdf() {
   isExporting.value = true
   try {
     await exportSppdCalculationPdf(sppd.value, calc.value)
+    setNotice('File Perhitungan Biaya (PDF) berhasil disiapkan dan diunduh.')
+  } catch (err) {
+    handleExportError('Perhitungan PDF', err)
   } finally {
     isExporting.value = false
   }
@@ -56,8 +89,11 @@ async function handleDownloadBoth() {
   isExporting.value = true
   try {
     await exportSppdDocumentPdf(sppd.value, calc.value)
-    await new Promise(resolve => setTimeout(resolve, 350))
+    await new Promise(resolve => setTimeout(resolve, 250))
     exportSppdCalculationExcel(sppd.value, calc.value)
+    setNotice('2 file diunduh: SPPD (.pdf) dan Perhitungan (.xlsx). Jika browser memblokir unduhan kedua, klik tombol Perhitungan (.xlsx).')
+  } catch (err) {
+    handleExportError('2 File SPPD & Excel', err)
   } finally {
     isExporting.value = false
   }
@@ -135,7 +171,7 @@ const pejabatBerwenang = computed(() => {
         <button type="button" class="btn-secondary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadSppdPdf">
           SPPD (PDF)
         </button>
-        <button type="button" class="btn-secondary btn-sm text-xs" @click="handleDownloadCalcExcel">
+        <button type="button" class="btn-secondary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadCalcExcel">
           Perhitungan (.xlsx)
         </button>
         <button type="button" class="btn-secondary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadCalcPdf">
@@ -143,6 +179,15 @@ const pejabatBerwenang = computed(() => {
         </button>
         <button class="btn-primary btn-sm text-xs" @click="handlePrint">Cetak</button>
       </div>
+    </div>
+
+    <div v-if="exportError" class="print:hidden rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-xs text-red-800 flex items-center justify-between gap-2">
+      <span>{{ exportError }}</span>
+      <button type="button" class="font-bold hover:underline shrink-0" @click="exportError = ''">Tutup</button>
+    </div>
+    <div v-else-if="exportNotice" class="print:hidden rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800 flex items-center justify-between gap-2">
+      <span>{{ exportNotice }}</span>
+      <button type="button" class="font-bold hover:underline shrink-0" @click="exportNotice = ''">Tutup</button>
     </div>
 
     <div v-if="sppd && calc" class="card paper-sheet print:shadow-none print:border-0 bg-white overflow-x-auto">
@@ -371,7 +416,7 @@ const pejabatBerwenang = computed(() => {
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button type="button" class="btn-secondary btn-sm text-xs" @click="handleDownloadCalcExcel">
+          <button type="button" class="btn-secondary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadCalcExcel">
             Export Perhitungan Excel (.xlsx)
           </button>
           <button type="button" class="btn-primary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadCalcPdf">

@@ -1,7 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import * as XLSX from 'xlsx'
-import { useKopSurat } from './useKopSurat.js'
-import { downloadBase64Pdf } from './usePdfExport.js'
+import { useKopSurat, ADDRESS_BLOCK } from './useKopSurat.js'
 import { SPPD_ZONES, SPPD_MATRIX, getUangHarian, getPenginapanMax, formatRp } from '../data/sppdData.js'
 import { JABATAN_ROLES } from '../data/orgData.js'
 
@@ -88,17 +87,42 @@ function formatShortDate(dateStr) {
   return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
 }
 
-function uint8ToBase64(bytes) {
-  let binary = ''
-  const chunkSize = 0x8000
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize))
-  }
-  return btoa(binary)
+function cleanAscii(txt) {
+  return String(txt ?? '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
 }
 
-function cleanAscii(txt) {
-  return String(txt ?? '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.style.display = 'none'
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
+function resolveKop(unitId) {
+  try {
+    return useKopSurat(unitId || 'rektor')
+  } catch {
+    return {
+      yayasan: 'YAYASAN SAPTA BAKTI PENDIDIKAN',
+      univName: 'UNIVERSITAS SAPTA MANDIRI',
+      lembagaLine: null,
+      fakultasLine: null,
+      prodiLine: null,
+      sk: 'SK Pendirian No. 661 / E/O/2024',
+      address: ADDRESS_BLOCK,
+    }
+  }
 }
 
 function wrapTextLines(text, font, fontSize, maxWidth) {
@@ -184,14 +208,14 @@ function getSafeFileNo(sppd) {
 // ============================================================================
 // FILE 1: EXPORT DOKUMEN SPPD RESMI (PDF 2 HALAMAN)
 // ============================================================================
-export async function exportSppdDocumentPdf(sppd, calc) {
+export async function buildSppdDocumentPdfBytes(sppd, calc) {
   const pdfDoc = await PDFDocument.create()
   const times = await pdfDoc.embedFont(StandardFonts.TimesRoman)
   const timesBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold)
   const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica)
   const fonts = { times, timesBold, helvetica }
 
-  const kop = useKopSurat(sppd?.unitId || 'rektor')
+  const kop = resolveKop(sppd?.unitId || 'rektor')
   const logoImg = await loadLogoPng(pdfDoc)
   const pejabat = getPejabatBerwenang(sppd)
   const travelers = normalizeTravelers(sppd)
@@ -405,14 +429,18 @@ export async function exportSppdDocumentPdf(sppd, calc) {
     }
   }
 
-  const bytes = await pdfDoc.save()
-  downloadBase64Pdf(uint8ToBase64(bytes), `SPPD_${getSafeFileNo(sppd)}.pdf`)
+  return pdfDoc.save()
+}
+
+export async function exportSppdDocumentPdf(sppd, calc) {
+  const bytes = await buildSppdDocumentPdfBytes(sppd, calc)
+  downloadBlob(new Blob([bytes], { type: 'application/pdf' }), `SPPD_${getSafeFileNo(sppd)}.pdf`)
 }
 
 // ============================================================================
 // FILE 2A: EXPORT RINCIAN PERHITUNGAN BIAYA SPPD (PDF)
 // ============================================================================
-export async function exportSppdCalculationPdf(sppd, calc) {
+export async function buildSppdCalculationPdfBytes(sppd, calc) {
   const pdfDoc = await PDFDocument.create()
   const times = await pdfDoc.embedFont(StandardFonts.TimesRoman)
   const timesBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold)
@@ -420,17 +448,18 @@ export async function exportSppdCalculationPdf(sppd, calc) {
   const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
   const fonts = { times, timesBold, helvetica }
 
-  const kop = useKopSurat(sppd?.unitId || 'rektor')
+  const kop = resolveKop(sppd?.unitId || 'rektor')
   const logoImg = await loadLogoPng(pdfDoc)
   const pejabat = getPejabatBerwenang(sppd)
   const travelers = normalizeTravelers(sppd)
+  const mainTraveler = travelers[0]
 
   const pageWidth = 595.28
   const pageHeight = 841.89
   const marginX = 46
   const contentW = pageWidth - marginX * 2
 
-  const page = pdfDoc.addPage([pageWidth, pageHeight])
+  let page = pdfDoc.addPage([pageWidth, pageHeight])
   let y = drawKopPdf(page, pdfDoc, kop, logoImg, fonts)
 
   const heading = 'RINCIAN PERHITUNGAN BIAYA PERJALANAN DINAS (SPPD)'
@@ -555,8 +584,13 @@ export async function exportSppdCalculationPdf(sppd, calc) {
     y -= 11
   }
 
-  // 3-Column Signatures
-  y = Math.min(y - 24, 175)
+  // 3-Column Signatures (add continuation page if remaining space is tight)
+  if (y < 140) {
+    page = pdfDoc.addPage([pageWidth, pageHeight])
+    y = pageHeight - 60
+  } else {
+    y = Math.min(y - 24, 175)
+  }
   const colW = contentW / 3
   const sigCols = [
     { title: 'Mengetahui / Memberi Perintah,', role: pejabat.jabatan, name: pejabat.nama, sub: `NIK. ${pejabat.nik}` },
@@ -573,14 +607,18 @@ export async function exportSppdCalculationPdf(sppd, calc) {
     }
   })
 
-  const bytes = await pdfDoc.save()
-  downloadBase64Pdf(uint8ToBase64(bytes), `Perhitungan_SPPD_${getSafeFileNo(sppd)}.pdf`)
+  return pdfDoc.save()
+}
+
+export async function exportSppdCalculationPdf(sppd, calc) {
+  const bytes = await buildSppdCalculationPdfBytes(sppd, calc)
+  downloadBlob(new Blob([bytes], { type: 'application/pdf' }), `Perhitungan_SPPD_${getSafeFileNo(sppd)}.pdf`)
 }
 
 // ============================================================================
 // FILE 2B: EXPORT RINCIAN PERHITUNGAN BIAYA SPPD (EXCEL .XLSX + FORMULA)
 // ============================================================================
-export function exportSppdCalculationExcel(sppd, calc) {
+export function buildSppdCalculationExcelBytes(sppd, calc) {
   const travelers = normalizeTravelers(sppd)
   const pejabat = getPejabatBerwenang(sppd)
   const zoneLabel = getZoneLabel(sppd?.zoneId)
@@ -706,5 +744,13 @@ export function exportSppdCalculationExcel(sppd, calc) {
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws1, 'Perhitungan Biaya')
   XLSX.utils.book_append_sheet(wb, ws2, 'Data SPPD')
-  XLSX.writeFile(wb, `Perhitungan_SPPD_${getSafeFileNo(sppd)}.xlsx`)
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+}
+
+export function exportSppdCalculationExcel(sppd, calc) {
+  const wbout = buildSppdCalculationExcelBytes(sppd, calc)
+  downloadBlob(
+    new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    `Perhitungan_SPPD_${getSafeFileNo(sppd)}.xlsx`
+  )
 }
