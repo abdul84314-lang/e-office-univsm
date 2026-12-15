@@ -146,24 +146,27 @@ async function submitInternalRequest() {
     }, auth.currentUser)
 
     if (res.success && res.record) {
-      if (newForm.value.kirimNotif && (res.record.pemohonEmail || res.record.pemohonWa)) {
-        const trackLink = `${getAppBaseUrl()}/tracking/${encodeURIComponent(res.record.trackingCode)}?t=${encodeURIComponent(res.record.trackingToken)}`
-        const stageLabel = getLayananStatusInfo(res.record.status).label
-        await dispatchNotification({
-          docId: res.record.id,
+      const createdRec = res.record
+      const shouldNotify = newForm.value.kirimNotif && (createdRec.pemohonEmail || createdRec.pemohonWa)
+      showNewModal.value = false
+      router.push(`/layanan/${createdRec.id}`)
+
+      if (shouldNotify) {
+        const trackLink = `${getAppBaseUrl()}/tracking/${encodeURIComponent(createdRec.trackingCode)}?t=${encodeURIComponent(createdRec.trackingToken)}`
+        const stageLabel = getLayananStatusInfo(createdRec.status).label
+        dispatchNotification({
+          docId: createdRec.id,
           category: 'layanan_surat',
           recipients: [{
-            name: res.record.pemohonNama,
-            email: res.record.pemohonEmail,
-            phone: res.record.pemohonWa,
+            name: createdRec.pemohonNama,
+            email: createdRec.pemohonEmail,
+            phone: createdRec.pemohonWa,
           }],
-          subject: `[E-Office UNIVSM] Surat Sedang Diproses (${res.record.trackingCode})`,
-          htmlBody: buildLayananStatusEmailHtml(res.record, stageLabel, trackLink),
-          waText: buildLayananStatusWaText(res.record, stageLabel, trackLink),
-        })
+          subject: `[E-Office UNIVSM] Surat Sedang Diproses (${createdRec.trackingCode})`,
+          htmlBody: buildLayananStatusEmailHtml(createdRec, stageLabel, trackLink),
+          waText: buildLayananStatusWaText(createdRec, stageLabel, trackLink),
+        }).catch(console.error)
       }
-      showNewModal.value = false
-      router.push(`/layanan/${res.record.id}`)
     } else {
       alert(res.error || 'Gagal menyimpan permohonan.')
     }

@@ -9,6 +9,13 @@ import { getUnitKode } from '../composables/useKopSurat.js'
 import { gasGet, gasPost } from '../api/gasClient.js'
 import { useSppdStore } from './sppd.js'
 import { generateSecureToken } from '../utils/security.js'
+import {
+  SWR_KEYS,
+  readSwrCache,
+  writeSwrCache,
+  shouldSkipBackgroundPull,
+  trackWrite,
+} from '../composables/useSyncStatus.js'
 
 export const DOCUMENT_STATUSES = [
   { key: 'draft', label: 'Draft', color: 'gray', step: 0 },
@@ -26,9 +33,14 @@ export const DEFAULT_SIGNER = {
 }
 
 export const useDocumentsStore = defineStore('documents', () => {
-  const documents = ref([])
-  const agendaManual = ref([])
+  const cachedDocs = readSwrCache(SWR_KEYS.docs)
+  const documents = ref(Array.isArray(cachedDocs?.documents) ? cachedDocs.documents : [])
+  const agendaManual = ref(Array.isArray(cachedDocs?.agendaManual) ? cachedDocs.agendaManual : [])
   const isLoading = ref(false)
+
+  function syncSwr() {
+    writeSwrCache(SWR_KEYS.docs, { documents: documents.value, agendaManual: agendaManual.value })
+  }
 
   const totalDocuments = computed(() => documents.value.length)
   const pendingApprovals = computed(() => documents.value.filter(d => ['verifikasi', 'pengesahan', 'menunggu_tte'].includes(d.status)).length)
@@ -72,13 +84,18 @@ export const useDocumentsStore = defineStore('documents', () => {
     })
   }
 
-  async function fetchDocuments() {
-    isLoading.value = true
+  async function fetchDocuments({ silent = false } = {}) {
+    if (silent && shouldSkipBackgroundPull()) return
+    if (!silent && documents.value.length === 0) {
+      isLoading.value = true
+    }
     try {
       const res = await gasGet('get_documents')
       if (res && res.success) {
+        if (silent && shouldSkipBackgroundPull()) return
         documents.value = res.documents.filter(d => d.type === 'SuratKeluar' || (!d.isSPPD && !d.asalSurat && d.type !== 'AgendaManual' && d.type !== 'SuratMasuk' && d.type !== 'LayananSurat' && !String(d.id).startsWith('SM-') && !String(d.id).startsWith('REQ-')))
         agendaManual.value = res.documents.filter(d => d.type === 'AgendaManual')
+        syncSwr()
       }
     } catch (e) {
       console.error('Failed to fetch documents', e)
@@ -118,12 +135,15 @@ export const useDocumentsStore = defineStore('documents', () => {
     }
 
     documents.value.push(doc)
+    syncSwr()
 
-    gasPost('save_document', doc).then(res => {
+    trackWrite(gasPost('save_document', doc), 'Surat dibuat').then(res => {
       if (res && res.success && res.document) {
         Object.assign(doc, res.document)
+        delete doc.fileBase64
+        syncSwr()
       }
-    }).catch(console.error)
+    })
 
     return doc
   }
@@ -141,7 +161,8 @@ export const useDocumentsStore = defineStore('documents', () => {
       date,
     })
     doc.nomorSurat = nomor
-    gasPost('update_document', doc).catch(console.error)
+    syncSwr()
+    trackWrite(gasPost('update_document', doc), 'Nomor surat ditetapkan')
     return nomor
   }
 
@@ -170,7 +191,8 @@ export const useDocumentsStore = defineStore('documents', () => {
       }
     }
 
-    gasPost('update_document', doc).catch(console.error) // Optimistic
+    syncSwr()
+    trackWrite(gasPost('update_document', doc), 'Status surat diperbarui')
     if (doc.linkedRequestId) {
       import('./layananSurat.js').then(({ useLayananSuratStore }) => {
         try { useLayananSuratStore().syncFromLinkedDocument(doc, author?.name) } catch {}
@@ -207,20 +229,15 @@ export const useDocumentsStore = defineStore('documents', () => {
       }
     }
 
-    if (extraData.fileBase64) {
-      const res = await gasPost('update_document', doc)
+    syncSwr()
+    trackWrite(gasPost('update_document', doc), 'Surat disahkan').then((res) => {
       if (res && res.success && res.document) {
         Object.assign(doc, res.document)
+        delete doc.fileBase64
+        syncSwr()
       }
-      if (doc.linkedRequestId) {
-        import('./layananSurat.js').then(({ useLayananSuratStore }) => {
-          try { useLayananSuratStore().syncFromLinkedDocument(doc, author?.name) } catch {}
-        }).catch(() => {})
-      }
-      return res
-    }
+    })
 
-    gasPost('update_document', doc).catch(console.error) // Optimistic
     if (doc.linkedRequestId) {
       import('./layananSurat.js').then(({ useLayananSuratStore }) => {
         try { useLayananSuratStore().syncFromLinkedDocument(doc, author?.name) } catch {}
@@ -234,7 +251,8 @@ export const useDocumentsStore = defineStore('documents', () => {
     if (!doc) return
     doc.status = 'draft'
     doc.statusHistory.push({ status: 'draft', at: new Date().toISOString(), by: authorName, note: reason })
-    gasPost('update_document', doc).catch(console.error) // Optimistic
+    syncSwr()
+    trackWrite(gasPost('update_document', doc), 'Surat dikembalikan ke Draft')
   }
 
   async function updateDocument(id, updates) {
@@ -242,17 +260,14 @@ export const useDocumentsStore = defineStore('documents', () => {
     if (idx !== -1) {
       const updatedDoc = { ...documents.value[idx], ...updates }
       documents.value[idx] = updatedDoc
-      if (updates.fileBase64) {
-        const res = await gasPost('update_document', updatedDoc)
-        if (!res || !res.success) {
-          alert('Gagal mengupdate dokumen ke database! Error: ' + (res?.error || 'Koneksi terputus/File terlalu besar'))
-          return false
+      syncSwr()
+      trackWrite(gasPost('update_document', updatedDoc), 'Perubahan surat tersimpan').then((res) => {
+        if (res && res.success && res.document) {
+          Object.assign(documents.value[idx], res.document)
+          delete documents.value[idx].fileBase64
+          syncSwr()
         }
-        if (res.document) Object.assign(documents.value[idx], res.document)
-        else delete documents.value[idx].fileBase64
-        return true
-      }
-      gasPost('update_document', updatedDoc).catch(console.error)
+      })
       return true
     }
     return false
@@ -262,7 +277,8 @@ export const useDocumentsStore = defineStore('documents', () => {
     const idx = documents.value.findIndex(d => d.id === id)
     if (idx !== -1) {
       documents.value.splice(idx, 1)
-      gasPost('delete_data', { table: 'Documents', id }).catch(console.error) // Optimistic
+      syncSwr()
+      trackWrite(gasPost('delete_data', { table: 'Documents', id }), 'Surat dihapus')
       return true
     }
     return false
@@ -303,7 +319,8 @@ export const useDocumentsStore = defineStore('documents', () => {
     delete record.customNomor
 
     agendaManual.value.push(record)
-    gasPost('save_document', record).catch(console.error)
+    syncSwr()
+    trackWrite(gasPost('save_document', record), 'Nomor agenda tersimpan')
     return record
   }
 
@@ -311,8 +328,8 @@ export const useDocumentsStore = defineStore('documents', () => {
     const idx = agendaManual.value.findIndex(d => d.id === id)
     if (idx !== -1) {
       agendaManual.value[idx] = { ...agendaManual.value[idx], ...updates }
-      // Perbaikan: AgendaManual disimpan di tabel Documents (sama seperti save_document)
-      gasPost('update_document', agendaManual.value[idx]).catch(console.error)
+      syncSwr()
+      trackWrite(gasPost('update_document', agendaManual.value[idx]), 'Agenda diperbarui')
     }
   }
 
@@ -320,7 +337,8 @@ export const useDocumentsStore = defineStore('documents', () => {
     const idx = agendaManual.value.findIndex(d => d.id === id)
     if (idx !== -1) {
       agendaManual.value.splice(idx, 1)
-      gasPost('delete_data', { table: 'Documents', id }).catch(console.error)
+      syncSwr()
+      trackWrite(gasPost('delete_data', { table: 'Documents', id }), 'Agenda dihapus')
     }
   }
 

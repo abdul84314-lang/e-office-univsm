@@ -2,6 +2,13 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { gasGet, gasPost } from '../api/gasClient.js'
 import { generateSecureToken } from '../utils/security.js'
+import {
+  SWR_KEYS,
+  readSwrCache,
+  writeSwrCache,
+  shouldSkipBackgroundPull,
+  trackWrite,
+} from '../composables/useSyncStatus.js'
 
 export const SURAT_MASUK_STATUSES = [
   { key: 'registrasi',    label: 'Registrasi TU',      color: 'gray',   step: 0 },
@@ -11,15 +18,25 @@ export const SURAT_MASUK_STATUSES = [
 ]
 
 export const useSuratMasukStore = defineStore('suratMasuk', () => {
-  const documents = ref([])
+  const cached = readSwrCache(SWR_KEYS.suratMasuk)
+  const documents = ref(Array.isArray(cached) ? cached : [])
   const isLoading = ref(false)
 
-  async function fetchSuratMasuk() {
-    isLoading.value = true
+  function syncSwr() {
+    writeSwrCache(SWR_KEYS.suratMasuk, documents.value)
+  }
+
+  async function fetchSuratMasuk({ silent = false } = {}) {
+    if (silent && shouldSkipBackgroundPull()) return
+    if (!silent && documents.value.length === 0) {
+      isLoading.value = true
+    }
     try {
       const res = await gasGet('get_documents')
       if (res && res.success) {
+        if (silent && shouldSkipBackgroundPull()) return
         documents.value = res.documents.filter(d => d.type === 'SuratMasuk' || d.id.startsWith('SM-'))
+        syncSwr()
       }
     } catch (e) {
       console.error('Failed to fetch surat masuk', e)
@@ -58,11 +75,14 @@ export const useSuratMasukStore = defineStore('suratMasuk', () => {
       type: 'SuratMasuk'
     }
     documents.value.push(doc)
-    gasPost('save_document', doc).then(res => {
+    syncSwr()
+    trackWrite(gasPost('save_document', doc), 'Surat masuk tersimpan').then(res => {
       if (res && res.success && res.document) {
         Object.assign(doc, res.document)
+        delete doc.fileBase64
+        syncSwr()
       }
-    }).catch(console.error)
+    })
     return doc
   }
 
@@ -97,7 +117,8 @@ export const useSuratMasukStore = defineStore('suratMasuk', () => {
       doc.status = 'tindak_lanjut'
     }
 
-    gasPost('update_document', doc).catch(console.error)
+    syncSwr()
+    trackWrite(gasPost('update_document', doc), 'Disposisi tersimpan')
     return doc
   }
 
@@ -109,7 +130,8 @@ export const useSuratMasukStore = defineStore('suratMasuk', () => {
       at: new Date().toISOString(),
       ...logEntry,
     })
-    gasPost('update_document', doc).catch(console.error)
+    syncSwr()
+    trackWrite(gasPost('update_document', doc), 'Log notifikasi diperbarui')
   }
 
   async function selesaikanSurat(docId, tindakLanjutNote, userId, userName = '') {
@@ -122,7 +144,8 @@ export const useSuratMasukStore = defineStore('suratMasuk', () => {
         tanggal: new Date().toISOString()
       }
       doc.status = 'selesai'
-      gasPost('update_document', doc).catch(console.error)
+      syncSwr()
+      trackWrite(gasPost('update_document', doc), 'Disposisi selesai')
     }
   }
 
@@ -130,7 +153,8 @@ export const useSuratMasukStore = defineStore('suratMasuk', () => {
     const idx = documents.value.findIndex(d => d.id === id)
     if (idx !== -1) {
       documents.value.splice(idx, 1)
-      gasPost('delete_data', { table: 'Documents', id }).catch(console.error)
+      syncSwr()
+      trackWrite(gasPost('delete_data', { table: 'Documents', id }), 'Surat masuk dihapus')
       return true
     }
     return false
@@ -140,7 +164,14 @@ export const useSuratMasukStore = defineStore('suratMasuk', () => {
     const idx = documents.value.findIndex(d => d.id === id)
     if (idx !== -1) {
       documents.value[idx] = { ...documents.value[idx], ...payload }
-      gasPost('update_document', documents.value[idx]).catch(console.error)
+      syncSwr()
+      trackWrite(gasPost('update_document', documents.value[idx]), 'Surat masuk diperbarui').then((res) => {
+        if (res && res.success && res.document) {
+          Object.assign(documents.value[idx], res.document)
+          delete documents.value[idx].fileBase64
+          syncSwr()
+        }
+      })
       return documents.value[idx]
     }
     return null

@@ -1,6 +1,7 @@
 ﻿import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { gasPost, setSessionToken, getSessionToken } from '../api/gasClient.js'
+import { clearAllSwrCaches, trackWrite } from '../composables/useSyncStatus.js'
 
 // Daftar profil awal TANPA password plaintext di kode client (keamanan OWASP A02/A07)
 // Validasi login & penyimpanan hash password ditangani di backend GAS v8
@@ -65,6 +66,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
     currentUser.value = null
     setSessionToken('')
+    clearAllSwrCaches()
     localStorage.removeItem('eoffice_user')
     users.value = [...FALLBACK_PUBLIC_PROFILES]
   }
@@ -109,7 +111,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
     // Simpan versi bersih tanpa password di state lokal
     users.value.push(sanitizeUser(payload))
-    await gasPost('save_data', { table: 'Users', record: payload })
+    trackWrite(gasPost('save_data', { table: 'Users', record: payload }), 'User ditambahkan')
   }
 
   async function updateUser(id, userData) {
@@ -125,7 +127,7 @@ export const useAuthStore = defineStore('auth', () => {
         delete payload.password
       }
       users.value[idx] = sanitizeUser(payload)
-      await gasPost('update_data', { table: 'Users', record: payload })
+      trackWrite(gasPost('update_data', { table: 'Users', record: payload }), 'Data user diperbarui')
       if (currentUser.value?.id === id) {
         currentUser.value = sanitizeUser(users.value[idx])
         localStorage.setItem('eoffice_user', JSON.stringify(currentUser.value))
@@ -135,7 +137,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function deleteUser(id) {
     users.value = users.value.filter(u => u.id !== id)
-    await gasPost('delete_data', { table: 'Users', id })
+    trackWrite(gasPost('delete_data', { table: 'Users', id }), 'User dihapus')
   }
 
   restoreSession()

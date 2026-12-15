@@ -183,7 +183,8 @@ async function runTransition(nextStatus, noteText, extraFields = {}) {
       actionNote.value = ''
       draftPdfBase64.value = null
       finalPdfBase64.value = null
-      await sendApplicantNotif(res.record, getLayananStatusInfo(nextStatus).label, noteText)
+      // Kirim notifikasi Email/WA di latar belakang agar UI langsung terbuka & responsif
+      sendApplicantNotif(res.record, getLayananStatusInfo(nextStatus).label, noteText).catch(console.error)
     } else {
       alert(res.error || 'Gagal memperbarui status permohonan.')
     }

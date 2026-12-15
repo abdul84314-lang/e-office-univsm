@@ -2,6 +2,13 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { gasPost } from '../api/gasClient.js'
 import { generateSecureToken } from '../utils/security.js'
+import {
+  SWR_KEYS,
+  readSwrCache,
+  writeSwrCache,
+  shouldSkipBackgroundPull,
+  trackWrite,
+} from '../composables/useSyncStatus.js'
 
 export const LAYANAN_STATUSES = [
   { key: 'masuk', label: 'Masuk ke Sekretariat', shortLabel: 'Masuk Sekretariat', step: 1, color: 'blue' },
@@ -32,8 +39,13 @@ export function getLayananStatusInfo(key) {
 }
 
 export const useLayananSuratStore = defineStore('layananSurat', () => {
-  const requests = ref([])
+  const cached = readSwrCache(SWR_KEYS.layanan)
+  const requests = ref(Array.isArray(cached) ? cached : [])
   const isLoading = ref(false)
+
+  function syncSwr() {
+    writeSwrCache(SWR_KEYS.layanan, requests.value)
+  }
 
   const sortedRequests = computed(() =>
     [...requests.value].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
@@ -65,12 +77,17 @@ export const useLayananSuratStore = defineStore('layananSurat', () => {
     return `${prefix}${String(maxSeq + 1).padStart(4, '0')}`
   }
 
-  async function fetchRequests() {
-    isLoading.value = true
+  async function fetchRequests({ silent = false } = {}) {
+    if (silent && shouldSkipBackgroundPull()) return
+    if (!silent && requests.value.length === 0) {
+      isLoading.value = true
+    }
     try {
       const res = await gasPost('get_table', { table: 'LayananSurat' })
       if (res && res.success && Array.isArray(res.data)) {
+        if (silent && shouldSkipBackgroundPull()) return
         requests.value = res.data
+        syncSwr()
       }
     } catch (e) {
       console.error('Gagal memuat LayananSurat:', e)
@@ -128,13 +145,15 @@ export const useLayananSuratStore = defineStore('layananSurat', () => {
     }
 
     requests.value.push(record)
-    const res = await gasPost('save_data', { table: 'LayananSurat', record })
-    if (res && res.success && res.document) {
-      Object.assign(record, res.document)
-    } else if (record.lampiranBase64) {
-      delete record.lampiranBase64
-    }
-    return { success: Boolean(res?.success), record, error: res?.error }
+    syncSwr()
+    trackWrite(gasPost('save_data', { table: 'LayananSurat', record }), 'Permohonan tersimpan').then((res) => {
+      if (res && res.success && res.document) {
+        Object.assign(record, res.document)
+        delete record.lampiranBase64
+        syncSwr()
+      }
+    })
+    return { success: true, record }
   }
 
   async function updateRequest(id, updates) {
@@ -147,15 +166,17 @@ export const useLayananSuratStore = defineStore('layananSurat', () => {
       updatedAt: new Date().toISOString(),
     }
     requests.value[idx] = updated
+    syncSwr()
 
-    const res = await gasPost('update_data', { table: 'LayananSurat', record: updated })
-    if (res && res.success && res.document) {
-      requests.value[idx] = { ...requests.value[idx], ...res.document }
-      delete requests.value[idx].lampiranBase64
-      delete requests.value[idx].finalPdfBase64
-      return { success: true, record: requests.value[idx] }
-    }
-    return { success: Boolean(res?.success), error: res?.error, record: requests.value[idx] }
+    trackWrite(gasPost('update_data', { table: 'LayananSurat', record: updated }), 'Status permohonan diperbarui').then((res) => {
+      if (res && res.success && res.document) {
+        requests.value[idx] = { ...requests.value[idx], ...res.document }
+        delete requests.value[idx].lampiranBase64
+        delete requests.value[idx].finalPdfBase64
+        syncSwr()
+      }
+    })
+    return { success: true, record: requests.value[idx] }
   }
 
   async function transitionStatus(id, nextStatus, actorName, note = '', extraFields = {}) {
@@ -184,8 +205,9 @@ export const useLayananSuratStore = defineStore('layananSurat', () => {
     const idx = requests.value.findIndex(r => r.id === id)
     if (idx === -1) return false
     requests.value.splice(idx, 1)
-    const res = await gasPost('delete_data', { table: 'LayananSurat', id })
-    return Boolean(res?.success)
+    syncSwr()
+    trackWrite(gasPost('delete_data', { table: 'LayananSurat', id }), 'Permohonan dihapus')
+    return true
   }
 
   /**

@@ -1,10 +1,12 @@
 ﻿<script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDocumentsStore } from '../../stores/documents.js'
 import { useSppdStore } from '../../stores/sppd.js'
 import { useSuratMasukStore } from '../../stores/suratMasuk.js'
+import { useLayananSuratStore } from '../../stores/layananSurat.js'
 import { usePlatform } from '../../composables/usePlatform.js'
+import { useSyncStatus, subscribeCrossTabSync } from '../../composables/useSyncStatus.js'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 import AppBottomNav from './AppBottomNav.vue'
@@ -13,18 +15,59 @@ const route = useRoute()
 const docStore = useDocumentsStore()
 const sppdStore = useSppdStore()
 const smStore = useSuratMasukStore()
+const layananStore = useLayananSuratStore()
 const platform = usePlatform()
+const { pendingWrites, lastSavedLabel, syncError, shouldSkipBackgroundPull } = useSyncStatus()
 
 const mobileMenuOpen = ref(false)
+let pollTimer = null
+let unsubCrossTab = () => {}
 
 watch(() => route.fullPath, () => {
   mobileMenuOpen.value = false
 })
 
+function refreshAll({ silent = true } = {}) {
+  docStore.fetchDocuments({ silent })
+  sppdStore.fetchSPPDs({ silent })
+  smStore.fetchSuratMasuk({ silent })
+  layananStore.fetchRequests({ silent })
+}
+
+function handleVisibilityOrFocus() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible' && !shouldSkipBackgroundPull()) {
+    refreshAll({ silent: true })
+  }
+}
+
 onMounted(() => {
-  docStore.fetchDocuments()
-  sppdStore.fetchSPPDs()
-  smStore.fetchSuratMasuk()
+  refreshAll({ silent: false })
+  pollTimer = setInterval(() => {
+    if (typeof document === 'undefined' || (document.visibilityState === 'visible' && !shouldSkipBackgroundPull())) {
+      refreshAll({ silent: true })
+    }
+  }, 20000)
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', handleVisibilityOrFocus)
+  }
+  unsubCrossTab = subscribeCrossTabSync(() => {
+    setTimeout(() => refreshAll({ silent: true }), 1200)
+  })
+})
+
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer)
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityOrFocus)
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('focus', handleVisibilityOrFocus)
+  }
+  unsubCrossTab()
 })
 </script>
 
@@ -76,6 +119,33 @@ onMounted(() => {
 
     <!-- Bottom Navigation Bar khusus Smartphone / Tablet Kecil -->
     <AppBottomNav @open-menu="mobileMenuOpen = true" />
+
+    <!-- Indikator Status Sinkronisasi Non-Blokir (pojok kanan bawah) -->
+    <div
+      v-if="pendingWrites > 0 || lastSavedLabel || syncError"
+      class="fixed bottom-20 lg:bottom-5 right-4 z-40 print:hidden pointer-events-none"
+    >
+      <div
+        v-if="syncError"
+        class="flex items-center gap-2 px-3.5 py-2 rounded-full bg-red-600 text-white text-xs font-semibold shadow-lg"
+      >
+        <span class="w-2 h-2 rounded-full bg-white"></span>
+        <span>{{ syncError }}</span>
+      </div>
+      <div
+        v-else-if="pendingWrites > 0"
+        class="flex items-center gap-2 px-3.5 py-2 rounded-full bg-primary-900 dark:bg-slate-800 text-white text-xs font-semibold shadow-lg border border-primary-700 dark:border-slate-700"
+      >
+        <span class="w-3 h-3 border-2 border-gold-400 border-t-transparent rounded-full animate-spin"></span>
+        <span>Menyimpan ke server...</span>
+      </div>
+      <div
+        v-else-if="lastSavedLabel"
+        class="flex items-center gap-2 px-3.5 py-2 rounded-full bg-emerald-600 text-white text-xs font-semibold shadow-lg"
+      >
+        <span>&#10003; {{ lastSavedLabel }}</span>
+      </div>
+    </div>
 
     <!-- Modal Panduan Install iOS (Safari) -->
     <Teleport to="body">

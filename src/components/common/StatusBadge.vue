@@ -1,4 +1,6 @@
 <script setup>
+import { computed } from 'vue'
+
 const props = defineProps({
   status: { type: String, required: true },
   label: { type: String, default: '' },
@@ -24,8 +26,8 @@ const dotMap = {
   red:    'bg-red-500',
 }
 
-const colorClass = colorMap[props.status] ?? colorMap.gray
-const dotClass   = dotMap[props.status] ?? dotMap.gray
+const colorClass = computed(() => colorMap[props.status] ?? colorMap.gray)
+const dotClass   = computed(() => dotMap[props.status] ?? dotMap.gray)
 </script>
 
 <template>

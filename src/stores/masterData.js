@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { getAllUnits as getSeedUnits, KODE_SURAT_LIST as getSeedKodeSurat } from '../data/orgData.js'
 import { gasGet, gasPost } from '../api/gasClient.js'
+import { trackWrite } from '../composables/useSyncStatus.js'
 
 export const useMasterDataStore = defineStore('masterData', () => {
   const units = ref([])
@@ -49,40 +50,40 @@ export const useMasterDataStore = defineStore('masterData', () => {
       id: unitData.id || `unit-${Date.now()}`
     }
     units.value.push(newUnit)
-    await gasPost('save_data', { table: 'Units', record: newUnit })
+    trackWrite(gasPost('save_data', { table: 'Units', record: newUnit }), 'Unit ditambahkan')
   }
 
   async function updateUnit(id, unitData) {
     const idx = units.value.findIndex(u => u.id === id)
     if (idx !== -1) {
       units.value[idx] = { ...units.value[idx], ...unitData }
-      await gasPost('update_data', { table: 'Units', record: units.value[idx] })
+      trackWrite(gasPost('update_data', { table: 'Units', record: units.value[idx] }), 'Unit diperbarui')
     }
   }
 
   async function deleteUnit(id) {
     units.value = units.value.filter(u => u.id !== id)
-    await gasPost('delete_data', { table: 'Units', id })
+    trackWrite(gasPost('delete_data', { table: 'Units', id }), 'Unit dihapus')
   }
 
   // --- CRUD Kode Surat ---
   async function addKodeSurat(data) {
     const newData = { ...data, id: data.singkatan }
     kodeSurat.value.push(newData)
-    await gasPost('save_data', { table: 'KodeSurat', record: newData })
+    trackWrite(gasPost('save_data', { table: 'KodeSurat', record: newData }), 'Kode surat ditambahkan')
   }
 
   async function updateKodeSurat(singkatanLama, data) {
     const idx = kodeSurat.value.findIndex(k => k.singkatan === singkatanLama)
     if (idx !== -1) {
       kodeSurat.value[idx] = { ...kodeSurat.value[idx], ...data, id: data.singkatan }
-      await gasPost('update_data', { table: 'KodeSurat', record: kodeSurat.value[idx] })
+      trackWrite(gasPost('update_data', { table: 'KodeSurat', record: kodeSurat.value[idx] }), 'Kode surat diperbarui')
     }
   }
 
   async function deleteKodeSurat(singkatan) {
     kodeSurat.value = kodeSurat.value.filter(k => k.singkatan !== singkatan)
-    await gasPost('delete_data', { table: 'KodeSurat', id: singkatan })
+    trackWrite(gasPost('delete_data', { table: 'KodeSurat', id: singkatan }), 'Kode surat dihapus')
   }
 
   fetchMasterData()

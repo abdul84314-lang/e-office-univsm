@@ -5,21 +5,38 @@ import { getUnitKode } from '../composables/useKopSurat.js'
 import { gasGet, gasPost } from '../api/gasClient.js'
 import { calculateSppd } from '../data/sppdData.js'
 import { useDocumentsStore } from './documents.js'
+import {
+  SWR_KEYS,
+  readSwrCache,
+  writeSwrCache,
+  shouldSkipBackgroundPull,
+  trackWrite,
+} from '../composables/useSyncStatus.js'
 
 export const useSppdStore = defineStore('sppd', () => {
-  const sppdList = ref([])
+  const cached = readSwrCache(SWR_KEYS.sppd)
+  const sppdList = ref(Array.isArray(cached) ? cached : [])
   const isLoading = ref(false)
+
+  function syncSwr() {
+    writeSwrCache(SWR_KEYS.sppd, sppdList.value)
+  }
 
   const sortedList = computed(() => {
     return [...sppdList.value].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
   })
 
-  async function fetchSPPDs() {
-    isLoading.value = true
+  async function fetchSPPDs({ silent = false } = {}) {
+    if (silent && shouldSkipBackgroundPull()) return
+    if (!silent && sppdList.value.length === 0) {
+      isLoading.value = true
+    }
     try {
       const res = await gasGet('get_documents')
       if (res && res.success) {
+        if (silent && shouldSkipBackgroundPull()) return
         sppdList.value = res.documents.filter(d => d.type === 'SPPD' || d.isSPPD)
+        syncSwr()
       }
     } catch (e) {
       console.error('Failed to fetch SPPD', e)
@@ -48,7 +65,8 @@ export const useSppdStore = defineStore('sppd', () => {
     if (existingIdx !== -1) {
       const updated = { ...sppdList.value[existingIdx], ...data, type: 'SPPD' }
       sppdList.value[existingIdx] = updated
-      gasPost('update_document', updated).catch(console.error) // Optimistic
+      syncSwr()
+      trackWrite(gasPost('update_document', updated), 'SPPD diperbarui')
     } else {
       const unitId = data.unitId || 'rektor'
       const manualNo = (data.nomorSurat || '').trim()
@@ -66,7 +84,8 @@ export const useSppdStore = defineStore('sppd', () => {
       }
 
       sppdList.value.push(newSppd)
-      gasPost('save_document', newSppd).catch(console.error) // Optimistic
+      syncSwr()
+      trackWrite(gasPost('save_document', newSppd), 'SPPD diajukan')
     }
   }
 
@@ -85,8 +104,9 @@ export const useSppdStore = defineStore('sppd', () => {
     const idx = sppdList.value.findIndex(s => s.id === id)
     if (idx !== -1) {
       sppdList.value.splice(idx, 1)
+      syncSwr()
       // Perbaikan: SPPD disimpan di tabel Documents, bukan tabel SPPD
-      gasPost('delete_data', { table: 'Documents', id }).catch(console.error) // Optimistic
+      trackWrite(gasPost('delete_data', { table: 'Documents', id }), 'SPPD dihapus')
     }
   }
 

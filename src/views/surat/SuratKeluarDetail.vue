@@ -366,7 +366,6 @@ async function handleQrPlacerConfirm({ stampedBase64 }) {
     await docStore.signDocument(doc.value.id, auth.currentUser, targetSignerObj.value, extraData)
     showQrPlacerModal.value = false
     placerPdfBase64.value = ''
-    alert('Barcode TTE berhasil ditempatkan & surat telah disahkan!')
     if (outgoingRecipients.value.length > 0) {
       triggerStageNotif(doc.value, 'Surat Resmi E-Office UNIVSM (TTE QR)', outgoingRecipients.value)
     }
@@ -416,7 +415,6 @@ const handleUploadBsreFinal = async (e) => {
       if (doc.value?.driveFileId) extraData.driveFileId = doc.value.driveFileId
 
       await docStore.signDocument(doc.value.id, auth.currentUser, auth.currentUser, extraData)
-      alert('PDF hasil TTD BSrE Digital berhasil diunggah & surat disahkan!')
       if (outgoingRecipients.value.length > 0) {
         triggerStageNotif(doc.value, 'Surat Resmi Tersertifikasi BSrE', outgoingRecipients.value)
       }
