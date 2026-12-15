@@ -11,7 +11,12 @@ import WorkflowStepper from '../../components/common/WorkflowStepper.vue'
 import DocumentKop from '../../components/common/DocumentKop.vue'
 import TteBlock from '../../components/common/TteBlock.vue'
 import NotificationPanel from '../../components/common/NotificationPanel.vue'
-import { generateSystemLetterPdfBase64, downloadBase64Pdf } from '../../composables/usePdfExport.js'
+import PdfQrPlacerModal from '../../components/common/PdfQrPlacerModal.vue'
+import {
+  generateSystemLetterPdfBase64,
+  stampPdfWithQrAtPosition,
+  downloadBase64Pdf,
+} from '../../composables/usePdfExport.js'
 import { validatePdfFile } from '../../utils/security.js'
 import {
   getAppBaseUrl,
@@ -19,8 +24,6 @@ import {
   buildSuratKeluarWaText,
   dispatchNotification,
 } from '../../composables/useNotification.js'
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
-import QRCode from 'qrcode'
 
 const props = defineProps({
   mode: String,
@@ -132,67 +135,6 @@ const manualFileUrl = computed(() => {
   if (doc.value?.fileBase64) return `data:${mime};base64,${doc.value.fileBase64}`
   return null
 })
-
-// QR Stamping logic with BSrE Standard Look
-const stampPdfWithQR = async (base64Pdf, qrDataUrl, signer) => {
-  try {
-    const existingPdfBytes = Uint8Array.from(atob(base64Pdf), c => c.charCodeAt(0))
-    const pdfDoc = await PDFDocument.load(existingPdfBytes)
-    const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica)
-    const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
-
-    const qrImageBytes = Uint8Array.from(atob(qrDataUrl.split(',')[1]), c => c.charCodeAt(0))
-    const qrImage = await pdfDoc.embedPng(qrImageBytes)
-    const pages = pdfDoc.getPages()
-    const lastPage = pages[pages.length - 1]
-
-    const qrDims = qrImage.scale(0.35)
-
-    let baseX = lastPage.getWidth() - 220
-    let baseY = 110
-
-    if (form.value.ttePos === 'kanan_bawah') {
-      baseX = lastPage.getWidth() - 220
-      baseY = 50
-    } else if (form.value.ttePos === 'kiri_bawah') {
-      baseX = 50
-      baseY = 50
-    }
-
-    lastPage.drawImage(qrImage, {
-      x: baseX,
-      y: baseY,
-      width: qrDims.width,
-      height: qrDims.height,
-    })
-
-    const textX = baseX + qrDims.width + 10
-    const textY = baseY + qrDims.height - 12
-
-    lastPage.drawText('Ditandatangani secara elektronik oleh:', {
-      x: textX, y: textY, size: 7, font: helveticaBold, color: rgb(0.2, 0.2, 0.2)
-    })
-    lastPage.drawText(signer.name || '', {
-      x: textX, y: textY - 12, size: 8, font: helveticaBold, color: rgb(0.1, 0.1, 0.1)
-    })
-    lastPage.drawText(signer.jabatan || '', {
-      x: textX, y: textY - 24, size: 7, font: helvetica, color: rgb(0.3, 0.3, 0.3)
-    })
-    if (signer.nik) {
-      lastPage.drawText(`NIK. ${signer.nik}`, {
-        x: textX, y: textY - 34, size: 6.5, font: helvetica, color: rgb(0.35, 0.35, 0.35)
-      })
-    }
-
-    const pdfBytes = await pdfDoc.save()
-    let binary = ''
-    for (let i = 0; i < pdfBytes.byteLength; i++) binary += String.fromCharCode(pdfBytes[i])
-    return btoa(binary)
-  } catch (e) {
-    console.error('PDF Stamping Error:', e)
-    return base64Pdf
-  }
-}
 
 const isEditingNomor = ref(false)
 const manualNomor = ref('')
@@ -331,17 +273,24 @@ async function triggerStageNotif(targetDoc, customStageLabel = '', customRecipie
   notifSending.value = false
 }
 
-// ── BSrE Opsi 1 (API / QR) & Opsi 2 (Download -> TTD BSrE Digital -> Upload) ──
+// ── BSrE Opsi 1 (Barcode Manual Visual / API) & Opsi 2 (Download Polos -> TTD -> Upload) ──
 const isProcessingBsre = ref(false)
-const includeQrOnDownload = ref(true)
+const includeQrOnDownload = ref(false)
 const showBsreApiModal = ref(false)
+const showQrPlacerModal = ref(false)
+const placerPdfBase64 = ref('')
 const bsreForm = ref({
   nik: auth.currentUser?.nik || '',
   passphrase: '',
 })
 
+const placerVerifyUrl = computed(() => `${getAppBaseUrl()}/verify/${doc.value?.id || 'verify'}`)
+const targetSignerObj = computed(() =>
+  auth.users.find(u => u.id === (doc.value?.penandatanganId || form.value.penandatanganId)) || auth.currentUser
+)
+
 async function getReadyPdfBase64({ withQr = false } = {}) {
-  const signer = auth.users.find(u => u.id === (doc.value?.penandatanganId || form.value.penandatanganId)) || auth.currentUser
+  const signer = targetSignerObj.value
   let targetB64 = form.value.fileBase64 || doc.value?.fileBase64
 
   if (!targetB64 && doc.value?.driveFileId) {
@@ -350,30 +299,90 @@ async function getReadyPdfBase64({ withQr = false } = {}) {
   }
 
   if (!targetB64) {
-    // Surat dibuat di sistem -> konversi langsung ke PDF A4 siap TTD BSrE
-    const verifyUrl = `${getAppBaseUrl()}/verify/${doc.value?.id || 'verify'}`
+    // Surat dibuat di sistem -> konversi langsung ke PDF A4 (default polos tanpa QR)
     return await generateSystemLetterPdfBase64(doc.value, form.value, signer, {
       includeQr: withQr,
-      verifyUrl,
+      verifyUrl: placerVerifyUrl.value,
     })
   }
 
   if (withQr) {
-    const qrUrl = await QRCode.toDataURL(`${getAppBaseUrl()}/verify/${doc.value?.id || 'verify'}`, { width: 150 })
-    return await stampPdfWithQR(targetB64, qrUrl, signer)
+    return await stampPdfWithQrAtPosition(targetB64, placerVerifyUrl.value, signer, {
+      pageIndex: -1,
+      normX: 0.64,
+      normY: 0.72,
+      qrSizePt: 56,
+      style: 'qr_only',
+    })
   }
 
   return targetB64
 }
 
-// Opsi 2 Langkah 1: Unduh PDF Siap TTD BSrE Digital
+// Download PDF Polos (Tanpa Barcode) dari header
+async function handleDownloadPlainPdf() {
+  if (!doc.value) return
+  isProcessingBsre.value = true
+  try {
+    const b64 = await getReadyPdfBase64({ withQr: false })
+    const safeNo = (doc.value.nomorSurat || doc.value.id).replace(/[^a-zA-Z0-9_-]/g, '_')
+    downloadBase64Pdf(b64, `Surat_${safeNo}.pdf`)
+  } catch (e) {
+    alert('Gagal menyiapkan file PDF: ' + e.message)
+  } finally {
+    isProcessingBsre.value = false
+  }
+}
+
+// Buka Editor Penempatan Barcode Manual (Visual Drag & Drop)
+async function openManualQrPlacer() {
+  if (!doc.value) return
+  isProcessingBsre.value = true
+  try {
+    const plainB64 = await getReadyPdfBase64({ withQr: false })
+    placerPdfBase64.value = plainB64
+    showQrPlacerModal.value = true
+  } catch (e) {
+    alert('Gagal memuat PDF untuk penempatan barcode: ' + e.message)
+  } finally {
+    isProcessingBsre.value = false
+  }
+}
+
+async function handleQrPlacerConfirm({ stampedBase64 }) {
+  if (!doc.value || !stampedBase64) return
+  isProcessingBsre.value = true
+  try {
+    const safeNo = (doc.value.nomorSurat || doc.value.id).replace(/[^a-zA-Z0-9_-]/g, '_')
+    const extraData = {
+      tteMethod: 'bsre_qr',
+      isManual: true,
+      fileBase64: stampedBase64,
+      fileMime: 'application/pdf',
+      fileName: doc.value.fileName || `TTE_${safeNo}.pdf`,
+    }
+    if (doc.value?.driveFileId) extraData.driveFileId = doc.value.driveFileId
+
+    await docStore.signDocument(doc.value.id, auth.currentUser, targetSignerObj.value, extraData)
+    showQrPlacerModal.value = false
+    placerPdfBase64.value = ''
+    alert('Barcode TTE berhasil ditempatkan & surat telah disahkan!')
+    if (outgoingRecipients.value.length > 0) {
+      triggerStageNotif(doc.value, 'Surat Resmi E-Office UNIVSM (TTE QR)', outgoingRecipients.value)
+    }
+  } finally {
+    isProcessingBsre.value = false
+  }
+}
+
+// Opsi 2 Langkah 1: Unduh PDF Siap TTD BSrE Digital (Polos default, QR opsional)
 async function handleDownloadForBsre() {
   if (!doc.value) return
   isProcessingBsre.value = true
   try {
     const b64 = await getReadyPdfBase64({ withQr: includeQrOnDownload.value })
     const safeNo = (doc.value.nomorSurat || doc.value.id).replace(/[^a-zA-Z0-9_-]/g, '_')
-    downloadBase64Pdf(b64, `Siap_TTD_BSrE_${safeNo}.pdf`)
+    downloadBase64Pdf(b64, `Siap_TTD_${safeNo}.pdf`)
   } catch (e) {
     alert('Gagal menyiapkan file PDF: ' + e.message)
   } finally {
@@ -419,35 +428,13 @@ const handleUploadBsreFinal = async (e) => {
   reader.readAsDataURL(file)
 }
 
-// Opsi 1: TTE Barcode / Integrasi API BSrE
+// Opsi API BSrE (Passphrase) -> tetap kirim PDF polos tanpa double-stamp
 const startSignDocTte = async () => {
-  if (settingsStore.settings?.bsreEnabled && settingsStore.settings?.bsreApiUrl) {
-    bsreForm.value = {
-      nik: auth.currentUser?.nik || '',
-      passphrase: '',
-    }
-    showBsreApiModal.value = true
-  } else {
-    await signDocQrLocal()
+  bsreForm.value = {
+    nik: auth.currentUser?.nik || '',
+    passphrase: '',
   }
-}
-
-const signDocQrLocal = async () => {
-  isProcessingBsre.value = true
-  try {
-    const extraData = { tteMethod: 'bsre_qr' }
-    if (form.value.isManual || doc.value?.driveFileId) {
-      const stamped = await getReadyPdfBase64({ withQr: true })
-      extraData.fileBase64 = stamped
-      if (doc.value?.driveFileId) extraData.driveFileId = doc.value.driveFileId
-    }
-    await docStore.signDocument(doc.value.id, auth.currentUser, auth.currentUser, extraData)
-    if (outgoingRecipients.value.length > 0) {
-      triggerStageNotif(doc.value, 'Surat Resmi E-Office UNIVSM (TTE QR)', outgoingRecipients.value)
-    }
-  } finally {
-    isProcessingBsre.value = false
-  }
+  showBsreApiModal.value = true
 }
 
 const submitBsreApiSign = async () => {
@@ -457,7 +444,7 @@ const submitBsreApiSign = async () => {
   }
   isProcessingBsre.value = true
   try {
-    const rawPdfB64 = await getReadyPdfBase64({ withQr: true })
+    const rawPdfB64 = await getReadyPdfBase64({ withQr: false })
     const res = await gasPost('sign_bsre', {
       docId: doc.value.id,
       fileName: `BSrE_${(doc.value.nomorSurat || doc.value.id).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`,
@@ -540,8 +527,7 @@ const canAdvance = computed(() => {
 })
 
 const canSign = computed(() => {
-  if (!doc.value || doc.value.status === 'selesai') return false
-  if (doc.value.status !== 'menunggu_tte' && !isAdmin.value) return false
+  if (!doc.value || doc.value.status !== 'menunggu_tte') return false
   return isPenandatangan.value || isAdmin.value
 })
 
@@ -630,8 +616,8 @@ const tteBadgeLabel = computed(() => {
           <button v-if="doc.status === 'selesai'" class="btn-secondary btn-sm text-xs" @click="copyPublicSuratLink">
             {{ copiedPublicSuratLink ? 'Link Surat Disalin!' : 'Salin Link Surat (Tanpa Login)' }}
           </button>
-          <button class="btn-secondary btn-sm" :disabled="isProcessingBsre" @click="handleDownloadForBsre">
-            {{ isProcessingBsre ? 'Menyiapkan PDF...' : 'Unduh PDF (Untuk BSrE / Arsip)' }}
+          <button class="btn-secondary btn-sm" :disabled="isProcessingBsre" @click="handleDownloadPlainPdf">
+            {{ isProcessingBsre ? 'Menyiapkan PDF...' : 'Unduh PDF Polos' }}
           </button>
           <button class="btn-secondary btn-sm" @click="handlePrint">
             Cetak / Print
@@ -704,13 +690,10 @@ const tteBadgeLabel = computed(() => {
                     <option value="eksternal">Eksternal (Instansi Luar)</option>
                   </select>
                 </div>
-                <div>
-                  <label class="form-label">Posisi Barcode TTE (Otomatis)</label>
-                  <select v-model="form.ttePos" :disabled="!isEditMode" class="form-select">
-                    <option value="kanan_tengah">Kanan Tengah (Di area Tanda Tangan)</option>
-                    <option value="kanan_bawah">Kanan Bawah (Di pojok kanan bawah halaman)</option>
-                    <option value="kiri_bawah">Kiri Bawah (Di pojok kiri bawah halaman)</option>
-                  </select>
+                <div class="flex items-end">
+                  <p class="text-[11px] text-blue-800 bg-blue-50 border border-blue-200 rounded-lg p-2.5 w-full">
+                    Penempatan barcode / metode TTE dipilih setelah surat lolos validasi dan masuk tahap TTE.
+                  </p>
                 </div>
               </div>
             </div>
@@ -917,36 +900,50 @@ const tteBadgeLabel = computed(() => {
                   </div>
 
                   <template v-else>
-                  <!-- Opsi 1: TTE Barcode / API BSrE -->
-                  <div class="space-y-1.5">
-                    <p class="text-xs font-semibold text-primary-900">Opsi 1: TTE Barcode / Integrasi API BSrE</p>
+                  <p class="text-[11px] text-primary-800">
+                    Pilih metode pengesahan di bawah ini (tidak ada barcode yang ditempel otomatis sebelum Anda memilih).
+                  </p>
+
+                  <!-- Opsi 1: Tempatkan Barcode Manual (Visual) / API BSrE -->
+                  <div class="space-y-2">
+                    <p class="text-xs font-semibold text-primary-900">Opsi 1: Tempatkan Barcode Manual (Visual)</p>
                     <button
+                      type="button"
                       class="btn-primary btn-sm w-full"
+                      :disabled="isProcessingBsre"
+                      @click="openManualQrPlacer"
+                    >
+                      {{ isProcessingBsre ? 'Memuat Pratinjau PDF...' : 'Atur Posisi Barcode di PDF & Sahkan' }}
+                    </button>
+                    <button
+                      v-if="settingsStore.settings?.bsreEnabled && settingsStore.settings?.bsreApiUrl"
+                      type="button"
+                      class="btn-secondary btn-sm w-full text-xs"
                       :disabled="isProcessingBsre"
                       @click="startSignDocTte"
                     >
-                      {{ settingsStore.settings?.bsreEnabled ? 'Sahkan via API BSrE (Passphrase)' : 'Sahkan dengan TTE Barcode (QR)' }}
+                      Sahkan Langsung via API BSrE (Passphrase)
                     </button>
                   </div>
 
-                  <!-- Opsi 2: Download -> TTD BSrE Digital -> Upload Final -->
+                  <!-- Opsi 2: Unduh Polos -> Beri TTD/Barcode Sendiri -> Unggah Kembali -->
                   <div class="space-y-2 border-t border-primary-200 pt-3">
-                    <p class="text-xs font-semibold text-emerald-900">Opsi 2: Unduh &rarr; TTD BSrE Digital &rarr; Unggah Final</p>
-                    <label class="flex items-center gap-1.5 text-[11px] text-gray-700 cursor-pointer">
-                      <input type="checkbox" v-model="includeQrOnDownload" class="rounded text-emerald-600" />
-                      <span>Sertakan QR Verifikasi E-Office saat unduh</span>
-                    </label>
+                    <p class="text-xs font-semibold text-emerald-900">Opsi 2: Unduh Polos &rarr; TTD / Barcode Sendiri &rarr; Unggah Lagi</p>
                     <button
                       type="button"
                       class="btn-secondary btn-sm w-full text-xs"
                       :disabled="isProcessingBsre"
                       @click="handleDownloadForBsre"
                     >
-                      1. Unduh PDF Siap TTD BSrE
+                      1. Unduh PDF Polos (Tanpa Barcode)
                     </button>
+                    <label class="flex items-center gap-1.5 text-[11px] text-gray-600 cursor-pointer">
+                      <input type="checkbox" v-model="includeQrOnDownload" class="rounded text-emerald-600" />
+                      <span>Opsional: sertakan QR E-Office saat unduh</span>
+                    </label>
                     <div>
                       <label class="block text-[11px] font-medium text-emerald-800 mb-1">
-                        2. Unggah PDF Hasil TTD BSrE Anda:
+                        2. Unggah PDF Hasil TTD / Barcode Anda:
                       </label>
                       <input
                         type="file"
@@ -956,16 +953,16 @@ const tteBadgeLabel = computed(() => {
                         class="form-input text-xs bg-white"
                       />
                       <p v-if="isUploadingBsreFinal" class="text-xs text-emerald-700 mt-1">
-                        Mengunggah PDF BSrE ke Google Drive & mengesahkan surat...
+                        Mengunggah PDF final ke Google Drive &amp; mengesahkan surat...
                       </p>
                     </div>
                   </div>
 
                   <!-- Opsi 3: TTD Basah -->
                   <div class="border-t border-primary-200 pt-3">
-                    <p class="text-xs font-semibold text-gray-700 mb-1.5">Opsi 3: TTD Basah (Manual)</p>
+                    <p class="text-xs font-semibold text-gray-700 mb-1.5">Opsi 3: TTD Basah (Tanpa Barcode)</p>
                     <button class="btn-secondary btn-sm w-full text-xs" @click="signDocBasah">
-                      Sahkan dengan TTD Basah
+                      Sahkan dengan TTD Basah (Tanpa Barcode)
                     </button>
                   </div>
                   </template>
@@ -1095,6 +1092,18 @@ const tteBadgeLabel = computed(() => {
           </div>
         </div>
       </div>
+      <!-- Modal Penempatan Barcode Manual Visual -->
+      <PdfQrPlacerModal
+        :show="showQrPlacerModal"
+        :pdf-base64="placerPdfBase64"
+        :verify-url="placerVerifyUrl"
+        :signer="targetSignerObj"
+        :is-submitting="isProcessingBsre"
+        :file-prefix="doc?.nomorSurat || doc?.id || 'Surat'"
+        @close="showQrPlacerModal = false"
+        @download-plain="handleDownloadPlainPdf"
+        @confirm="handleQrPlacerConfirm"
+      />
     </Teleport>
   </div>
 </template>

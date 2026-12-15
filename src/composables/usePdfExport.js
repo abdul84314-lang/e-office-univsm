@@ -229,3 +229,89 @@ export async function generateSystemLetterPdfBase64(doc, form, signer, { include
   const pdfBytes = await pdfDoc.save()
   return uint8ToBase64(pdfBytes)
 }
+
+/**
+ * Menempelkan QR Verifikasi ke file PDF di posisi & ukuran yang ditentukan user secara visual.
+ * @param {string} base64Pdf - PDF polos dalam format base64
+ * @param {string} verifyUrl - URL halaman verifikasi QR (/verify/:id atau /tracking/:code)
+ * @param {object} signer - Info penandatangan { name/nama, jabatan, nik }
+ * @param {object} options - { pageIndex = -1, normX = 0.62, normY = 0.72, qrSizePt = 56, style = 'qr_only' }
+ */
+export async function stampPdfWithQrAtPosition(
+  base64Pdf,
+  verifyUrl,
+  signer = {},
+  { pageIndex = -1, normX = 0.62, normY = 0.72, qrSizePt = 56, style = 'qr_only' } = {}
+) {
+  const existingPdfBytes = Uint8Array.from(atob(base64Pdf), c => c.charCodeAt(0))
+  const pdfDoc = await PDFDocument.load(existingPdfBytes)
+  const pages = pdfDoc.getPages()
+  if (!pages.length) return base64Pdf
+
+  const targetIdx = pageIndex >= 0 && pageIndex < pages.length ? pageIndex : pages.length - 1
+  const targetPage = pages[targetIdx]
+
+  const qrDataUrl = await QRCode.toDataURL(verifyUrl, { width: 240, margin: 1 })
+  const qrImageBytes = Uint8Array.from(atob(qrDataUrl.split(',')[1]), c => c.charCodeAt(0))
+  const qrImage = await pdfDoc.embedPng(qrImageBytes)
+
+  const pdfW = targetPage.getWidth()
+  const pdfH = targetPage.getHeight()
+  const size = Math.max(36, Math.min(110, Number(qrSizePt) || 56))
+  const safeNormX = Math.max(0, Math.min(1, Number(normX) || 0))
+  const safeNormY = Math.max(0, Math.min(1, Number(normY) || 0))
+
+  const x = Math.max(0, Math.min(pdfW - size, safeNormX * pdfW))
+  const y = Math.max(0, Math.min(pdfH - size, pdfH - (safeNormY * pdfH) - size))
+
+  targetPage.drawImage(qrImage, {
+    x,
+    y,
+    width: size,
+    height: size,
+  })
+
+  if (style === 'qr_with_text') {
+    const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica)
+    const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
+    const boxW = Math.min(165, Math.max(80, pdfW - (x + size + 8)))
+    if (boxW >= 80) {
+      const boxX = x + size + 6
+      const boxY = y + 2
+      const boxH = Math.max(42, size - 4)
+      targetPage.drawRectangle({
+        x: boxX - 2,
+        y: boxY,
+        width: boxW + 4,
+        height: boxH,
+        color: rgb(1, 1, 1),
+      })
+
+      const cleanTxt = (t) => String(t || '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+      const textTop = y + size - 10
+      targetPage.drawText('Ditandatangani secara elektronik:', {
+        x: boxX, y: textTop, size: 6.5, font: helveticaBold, color: rgb(0.2, 0.2, 0.2), maxWidth: boxW,
+      })
+      const signerName = cleanTxt(signer?.name || signer?.nama || '')
+      if (signerName) {
+        targetPage.drawText(signerName, {
+          x: boxX, y: textTop - 10, size: 7.2, font: helveticaBold, color: rgb(0.08, 0.08, 0.08), maxWidth: boxW,
+        })
+      }
+      const signerJab = cleanTxt(signer?.jabatan || '')
+      if (signerJab) {
+        targetPage.drawText(signerJab, {
+          x: boxX, y: textTop - 20, size: 6.5, font: helvetica, color: rgb(0.3, 0.3, 0.3), maxWidth: boxW,
+        })
+      }
+      if (signer?.nik) {
+        targetPage.drawText(cleanTxt(`NIK. ${signer.nik}`), {
+          x: boxX, y: textTop - 29, size: 6.2, font: helvetica, color: rgb(0.35, 0.35, 0.35), maxWidth: boxW,
+        })
+      }
+    }
+  }
+
+  const pdfBytes = await pdfDoc.save()
+  return uint8ToBase64(pdfBytes)
+}

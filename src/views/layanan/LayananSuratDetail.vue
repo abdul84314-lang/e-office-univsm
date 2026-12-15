@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { gasGet } from '../../api/gasClient.js'
 import { useAuthStore } from '../../stores/auth.js'
 import { useDocumentsStore } from '../../stores/documents.js'
 import { useMasterDataStore } from '../../stores/masterData.js'
@@ -10,6 +11,7 @@ import {
   getLayananStatusInfo,
 } from '../../stores/layananSurat.js'
 import { validatePdfFile, sanitizeHttpUrl } from '../../utils/security.js'
+import { downloadBase64Pdf } from '../../composables/usePdfExport.js'
 import {
   getAppBaseUrl,
   buildWaLink,
@@ -18,6 +20,7 @@ import {
   dispatchNotification,
 } from '../../composables/useNotification.js'
 import StatusBadge from '../../components/common/StatusBadge.vue'
+import PdfQrPlacerModal from '../../components/common/PdfQrPlacerModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -62,6 +65,13 @@ const finalPdfBase64 = ref(null)
 const isProcessing = ref(false)
 const notifStatus = ref('')
 const linkCopied = ref(false)
+const showQrPlacerModal = ref(false)
+const placerPdfBase64 = ref('')
+
+const layananVerifyUrl = computed(() => {
+  if (!req.value) return getAppBaseUrl()
+  return `${getAppBaseUrl()}/tracking/${encodeURIComponent(req.value.trackingCode)}`
+})
 
 watch(req, (val) => {
   if (val) {
@@ -285,6 +295,66 @@ async function tandatanganiRektor() {
   )
 }
 
+async function openLayananQrPlacer() {
+  if (!req.value?.finalDriveFileId) {
+    alert('Belum ada PDF draf yang diunggah pada permohonan ini. Unggah PDF terlebih dahulu atau tanda tangani melalui Surat Keluar.')
+    return
+  }
+  isProcessing.value = true
+  try {
+    const res = await gasGet('get_file_b64', { fileId: req.value.finalDriveFileId })
+    if (!res || !res.success || !res.base64) {
+      alert('Gagal mengambil PDF draf dari Drive: ' + (res?.error || 'Tidak ditemukan'))
+      return
+    }
+    placerPdfBase64.value = res.base64
+    showQrPlacerModal.value = true
+  } finally {
+    isProcessing.value = false
+  }
+}
+
+async function downloadPlainLayananPdf() {
+  if (!req.value?.finalDriveFileId) return
+  isProcessing.value = true
+  try {
+    const res = await gasGet('get_file_b64', { fileId: req.value.finalDriveFileId })
+    if (res && res.success && res.base64) {
+      const safeNo = (nomorSurat.value || req.value.nomorSurat || req.value.trackingCode).replace(/[^a-zA-Z0-9_-]/g, '_')
+      downloadBase64Pdf(res.base64, `Surat_Polos_${safeNo}.pdf`)
+    } else if (safeFinalDownloadUrl.value) {
+      window.open(safeFinalDownloadUrl.value, '_blank', 'noopener,noreferrer')
+    }
+  } finally {
+    isProcessing.value = false
+  }
+}
+
+async function handleLayananQrConfirm({ stampedBase64 }) {
+  if (!req.value || !stampedBase64) return
+  const no = nomorSurat.value.trim() || req.value.nomorSurat || ''
+  const safeNo = (no || req.value.trackingCode).replace(/[^a-zA-Z0-9_-]/g, '_')
+  await runTransition(
+    'selesai',
+    actionNote.value || `Surat resmi (${no || 'Disahkan'}) telah ditempel barcode TTE & ditandatangani Rektor.`,
+    {
+      nomorSurat: no,
+      finalPdfBase64: stampedBase64,
+      finalPdfFileName: `TTE_${safeNo}.pdf`,
+      tteInfo: {
+        tanggal: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
+        method: 'bsre_qr',
+        signer: {
+          nama: auth.currentUser?.name || 'Rektor Universitas Sapta Mandiri',
+          jabatan: auth.currentUser?.jabatan || 'Rektor',
+        },
+      },
+    }
+  )
+  showQrPlacerModal.value = false
+  placerPdfBase64.value = ''
+}
+
 // Aksi Khusus: Minta kelengkapan / revisi ke pemohon
 async function mintaRevisiPemohon() {
   if (!revisiReason.value.trim()) {
@@ -502,7 +572,7 @@ async function hapusPermohonan() {
           <div v-if="req.status === 'menunggu_ttd' && isPimpinan" class="space-y-3 pt-2 border-t border-gray-100 dark:border-slate-800">
             <div v-if="linkedDoc" class="p-3 rounded-lg bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 space-y-2">
               <p class="text-xs text-purple-900 dark:text-purple-200">
-                Permohonan ini terhubung ke Surat Keluar <strong>{{ linkedDoc.nomorSurat || linkedDoc.id }}</strong>. Tandatangani melalui halaman Surat Keluar untuk menempelkan TTE BSrE/QR secara otomatis:
+                Permohonan ini terhubung ke Surat Keluar <strong>{{ linkedDoc.nomorSurat || linkedDoc.id }}</strong>. Tandatangani melalui halaman Surat Keluar untuk memilih posisi barcode / TTE:
               </p>
               <RouterLink :to="`/surat-keluar/${linkedDoc.id}`" class="btn-primary text-xs inline-flex">
                 Buka Surat Keluar untuk TTE Rektor
@@ -510,10 +580,25 @@ async function hapusPermohonan() {
             </div>
 
             <div class="p-3 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
-              <p class="text-xs font-bold text-emerald-900 dark:text-emerald-300">Sahkan Langsung &amp; Sediakan File PDF Unduhan Pemohon</p>
+              <p class="text-xs font-bold text-emerald-900 dark:text-emerald-300">Opsi Pengesahan Langsung (Setelah Validasi)</p>
               <input v-model="nomorSurat" type="text" class="form-input font-mono text-xs" placeholder="Nomor Surat Resmi (jika belum diisi)" />
-              <div>
-                <label class="form-label text-xs">Unggah PDF Bertanda Tangan Resmi (Opsional bila PDF draf sudah diunggah)</label>
+
+              <!-- Opsi A: Tempatkan Barcode Manual (Visual) di atas PDF Draf -->
+              <div v-if="req.finalDriveFileId" class="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 space-y-2">
+                <p class="text-[11px] font-semibold text-primary-900 dark:text-gold-400">Opsi 1: Tempatkan Barcode Manual (Visual) di Atas PDF</p>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" class="btn-primary text-xs" :disabled="isProcessing" @click="openLayananQrPlacer">
+                    {{ isProcessing ? 'Memuat PDF...' : 'Atur Posisi Barcode Manual & Sahkan' }}
+                  </button>
+                  <button type="button" class="btn-secondary text-xs" :disabled="isProcessing" @click="downloadPlainLayananPdf">
+                    1. Unduh PDF Polos (Tanpa Barcode)
+                  </button>
+                </div>
+              </div>
+
+              <!-- Opsi B: Unggah PDF Hasil TTD / Barcode Sendiri -->
+              <div class="space-y-1.5">
+                <label class="form-label text-xs">Opsi 2: Unggah PDF Hasil TTD / Barcode Sendiri &amp; Sahkan</label>
                 <input type="file" accept="application/pdf,.pdf" class="block w-full text-xs text-gray-600 dark:text-slate-300" @change="handlePdfSelect($event, 'final')" />
                 <p v-if="finalPdfName" class="text-[11px] text-emerald-600 mt-1">PDF Final: {{ finalPdfName }}</p>
               </div>
@@ -575,5 +660,17 @@ async function hapusPermohonan() {
         </div>
       </div>
     </div>
+
+    <PdfQrPlacerModal
+      :show="showQrPlacerModal"
+      :pdf-base64="placerPdfBase64"
+      :verify-url="layananVerifyUrl"
+      :signer="auth.currentUser || {}"
+      :is-submitting="isProcessing"
+      :file-prefix="req?.nomorSurat || req?.trackingCode || 'Layanan'"
+      @close="showQrPlacerModal = false"
+      @download-plain="downloadPlainLayananPdf"
+      @confirm="handleLayananQrConfirm"
+    />
   </div>
 </template>
