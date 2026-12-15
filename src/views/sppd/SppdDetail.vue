@@ -1,9 +1,16 @@
 ﻿<script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSppdStore } from '../../stores/sppd.js'
 import { useAuthStore } from '../../stores/auth.js'
-import { SPPD_ZONES, formatRp } from '../../data/sppdData.js'
+import { SPPD_ZONES, SPPD_MATRIX, formatRp } from '../../data/sppdData.js'
+import {
+  exportSppdDocumentPdf,
+  exportSppdCalculationPdf,
+  exportSppdCalculationExcel,
+  terbilangRupiah,
+  normalizeTravelers,
+} from '../../composables/useSppdExport.js'
 import DocumentKop from '../../components/common/DocumentKop.vue'
 
 const props = defineProps({
@@ -16,6 +23,45 @@ const auth = useAuthStore()
 
 const sppd = computed(() => sppdStore.sppdList.find(s => s.id === props.id))
 const calc = computed(() => sppd.value ? sppdStore.getCalc(sppd.value) : null)
+const travelerBreakdown = computed(() => sppd.value ? normalizeTravelers(sppd.value) : [])
+const isExporting = ref(false)
+
+async function handleDownloadSppdPdf() {
+  if (!sppd.value || !calc.value) return
+  isExporting.value = true
+  try {
+    await exportSppdDocumentPdf(sppd.value, calc.value)
+  } finally {
+    isExporting.value = false
+  }
+}
+
+function handleDownloadCalcExcel() {
+  if (!sppd.value || !calc.value) return
+  exportSppdCalculationExcel(sppd.value, calc.value)
+}
+
+async function handleDownloadCalcPdf() {
+  if (!sppd.value || !calc.value) return
+  isExporting.value = true
+  try {
+    await exportSppdCalculationPdf(sppd.value, calc.value)
+  } finally {
+    isExporting.value = false
+  }
+}
+
+async function handleDownloadBoth() {
+  if (!sppd.value || !calc.value) return
+  isExporting.value = true
+  try {
+    await exportSppdDocumentPdf(sppd.value, calc.value)
+    await new Promise(resolve => setTimeout(resolve, 350))
+    exportSppdCalculationExcel(sppd.value, calc.value)
+  } finally {
+    isExporting.value = false
+  }
+}
 
 const canApprove = computed(() => {
   return auth.isAdmin || auth.currentUser?.role === 'admin' || auth.currentUser?.sppdRole === 'rektor'
@@ -83,7 +129,19 @@ const pejabatBerwenang = computed(() => {
       <div class="flex flex-wrap items-center gap-2" v-if="sppd">
         <button v-if="sppd.status === 'draft' && canApprove" class="btn-danger btn-sm" @click="rejectSppd">Tolak</button>
         <button v-if="sppd.status === 'draft' && canApprove" class="btn-primary bg-green-600 hover:bg-green-700 border-none btn-sm" @click="approveSppd">Setujui</button>
-        <button class="btn-primary btn-sm" @click="handlePrint">Cetak SPPD</button>
+        <button type="button" class="btn-primary bg-emerald-600 hover:bg-emerald-700 border-none btn-sm text-xs" :disabled="isExporting" @click="handleDownloadBoth">
+          {{ isExporting ? 'Menyiapkan File...' : 'Unduh 2 File (SPPD PDF + Excel)' }}
+        </button>
+        <button type="button" class="btn-secondary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadSppdPdf">
+          SPPD (PDF)
+        </button>
+        <button type="button" class="btn-secondary btn-sm text-xs" @click="handleDownloadCalcExcel">
+          Perhitungan (.xlsx)
+        </button>
+        <button type="button" class="btn-secondary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadCalcPdf">
+          Perhitungan (PDF)
+        </button>
+        <button class="btn-primary btn-sm text-xs" @click="handlePrint">Cetak</button>
       </div>
     </div>
 
@@ -297,6 +355,80 @@ const pejabatBerwenang = computed(() => {
             <li class="relative before:content-['-'] before:absolute before:-left-3">UNIT PENERIMA TIDAK BOLEH MENERIMA PERSEKOT UNTUK PEGAWAI YANG SEDANG MELAKUKAN PERJALANAN DINAS KECUALI SEIJIN UNIT PENGIRIM</li>
             <li class="relative before:content-['-'] before:absolute before:-left-3">SPPD INI SUDAH HARUS DISERAHKAN KEMBALI SELAMBAT-LAMBATNYA 2 (DUA) MINGGU SETELAH KEMBALI DI TEMPAT</li>
           </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Kartu Rincian Perhitungan Biaya SPPD (Terpisah untuk Export PDF / Excel) -->
+    <div v-if="sppd && calc" class="card print:hidden space-y-4 border-t-4 border-t-emerald-600">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 dark:border-slate-800 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-gray-900 dark:text-white">
+            Rincian Perhitungan Biaya SPPD (File Lampiran Keuangan)
+          </h2>
+          <p class="text-xs text-gray-500 dark:text-slate-400">
+            Zona: {{ getZoneLabel(sppd.zoneId) }} &bull; {{ SPPD_MATRIX[sppd.zoneId]?.notes || '-' }}
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="btn-secondary btn-sm text-xs" @click="handleDownloadCalcExcel">
+            Export Perhitungan Excel (.xlsx)
+          </button>
+          <button type="button" class="btn-primary btn-sm text-xs" :disabled="isExporting" @click="handleDownloadCalcPdf">
+            Export Perhitungan PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabel Uang Harian Per Pelaksana -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm border border-gray-200 dark:border-slate-700 rounded-lg overflow-hidden">
+          <thead class="bg-gray-50 dark:bg-slate-800 text-xs text-gray-700 dark:text-slate-300">
+            <tr>
+              <th class="p-2.5 text-left">No</th>
+              <th class="p-2.5 text-left">Nama Pelaksana</th>
+              <th class="p-2.5 text-left">Kategori Jabatan</th>
+              <th class="p-2.5 text-right">Uang Harian / Hari</th>
+              <th class="p-2.5 text-center">Hari</th>
+              <th class="p-2.5 text-right">Subtotal Uang Harian</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 dark:divide-slate-800">
+            <tr v-for="(t, idx) in travelerBreakdown" :key="idx">
+              <td class="p-2.5 text-xs text-gray-500">{{ idx + 1 }}</td>
+              <td class="p-2.5">
+                <p class="font-semibold text-gray-900 dark:text-white">{{ t.nama }}</p>
+                <p class="text-[11px] text-gray-500">{{ t.jabatan }} &bull; {{ t.nip }}</p>
+              </td>
+              <td class="p-2.5 text-xs text-gray-700 dark:text-slate-300">{{ t.roleLabel }}</td>
+              <td class="p-2.5 text-right font-mono text-xs">{{ formatRp(t.uangHarianSatuan) }}</td>
+              <td class="p-2.5 text-center text-xs">{{ t.jumlahHari }}</td>
+              <td class="p-2.5 text-right font-semibold font-mono">{{ formatRp(t.subtotalUangHarian) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Rekapitulasi Pagu -->
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-gray-50 dark:bg-slate-800/70 p-4 rounded-xl border border-gray-200 dark:border-slate-700">
+        <div>
+          <p class="text-xs text-gray-500 dark:text-slate-400">Total Uang Harian</p>
+          <p class="text-sm font-bold text-gray-900 dark:text-white font-mono">{{ formatRp(calc.totalUangHarian) }}</p>
+        </div>
+        <div>
+          <p class="text-xs text-gray-500 dark:text-slate-400">Biaya Transportasi</p>
+          <p class="text-sm font-bold text-gray-900 dark:text-white font-mono">{{ formatRp(calc.biayaTransport) }}</p>
+        </div>
+        <div>
+          <p class="text-xs text-gray-500 dark:text-slate-400">Biaya Penginapan</p>
+          <p class="text-sm font-bold text-gray-900 dark:text-white font-mono">{{ formatRp(calc.biayaPenginapan) }}</p>
+        </div>
+        <div>
+          <p class="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">Total Biaya / Pagu SPPD</p>
+          <p class="text-base font-extrabold text-emerald-700 dark:text-emerald-400 font-mono">{{ formatRp(calc.totalPagu) }}</p>
+        </div>
+        <div class="sm:col-span-4 text-xs text-gray-700 dark:text-slate-300 border-t border-gray-200 dark:border-slate-700 pt-2">
+          <strong>Terbilang:</strong> <em>{{ terbilangRupiah(calc.totalPagu) }}</em>
         </div>
       </div>
     </div>
