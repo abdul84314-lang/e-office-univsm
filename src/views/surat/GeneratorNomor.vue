@@ -131,7 +131,7 @@ async function handleDelete(item) {
       <div>
         <h1 class="text-2xl font-bold text-gray-900">Buku Agenda & Generator Nomor Surat</h1>
         <p class="text-sm text-gray-500 mt-1">
-          Penomoran otomatis sesuai SOP UNIVSM (urut <strong>Per Unit per Tahun</strong>, anti-dobel lintas Surat Sistem, Agenda Manual &amp; SPPD, reset 001 tiap ganti tahun).
+          Penomoran otomatis sesuai SOP UNIVSM (urut terpisah <strong>Per Jenis Surat &amp; Unit per Tahun</strong>, anti-dobel lintas Surat Sistem, Agenda Manual, Layanan Surat &amp; SPPD, reset 001 tiap ganti tahun).
         </p>
       </div>
     </div>
@@ -165,6 +165,9 @@ async function handleDelete(item) {
             <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
               <p class="text-[11px] text-blue-800 font-semibold">Pratinjau Nomor Otomatis SOP:</p>
               <p class="font-mono font-bold text-sm text-primary-900 mt-0.5 break-all">{{ previewNomorSurat }}</p>
+              <p class="text-[11px] text-blue-700 mt-1">
+                Urutan khusus jenis <strong>{{ form.kodeSurat }}</strong> pada unit terpilih (tahun {{ (form.tanggal || '').slice(0, 4) || new Date().getFullYear() }}).
+              </p>
             </div>
 
             <div>
@@ -215,6 +218,9 @@ async function handleDelete(item) {
             <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
               <p class="text-[11px] text-emerald-800 font-semibold">Pratinjau Nomor Formulir HR (SOP):</p>
               <p class="font-mono font-bold text-sm text-emerald-950 mt-0.5 break-all">{{ previewNomorHR }}</p>
+              <p class="text-[11px] text-emerald-700 mt-1">
+                Urutan khusus formulir <strong>{{ hrForm.singkatanForm }}</strong> (tahun {{ (hrForm.tanggal || '').slice(0, 4) || new Date().getFullYear() }}).
+              </p>
             </div>
 
             <div>

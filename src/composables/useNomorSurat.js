@@ -4,10 +4,11 @@
  * - Surat Keluar: [No_Urut].[Kode_Nomor]/[Singkatan]/[Unit]/[Bulan_Romawi]/[Tahun]
  * - SPPD:         [No_Urut].12/SPPD/[Unit]/[Bulan_Romawi]/[Tahun]
  * - Formulir HR:  [No_Urut].[Kode_Form]/[Singkatan_Form]/[Kategori]/KEP/[Bulan_Romawi]/[Tahun]
- * - Reset No_Urut per Unit per Tahun (kembali ke 001 tiap ganti tahun), memakai max + 1 (anti-dobel)
+ * - Reset No_Urut per Jenis Surat & Unit per Tahun (kembali ke 001 tiap ganti tahun), memakai max + 1 (anti-dobel)
  */
 
 import { useMasterDataStore } from '../stores/masterData.js'
+import { KODE_SURAT_LIST } from '../data/orgData.js'
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
 
@@ -45,6 +46,31 @@ export function parseNomorUrut(nomorSurat) {
 }
 
 /**
+ * Normalisasi kunci jenis surat agar pencocokan konsisten tanpa tergantung huruf besar/kecil.
+ */
+export function normalizeJenisKey(val) {
+  return String(val || '').trim().toUpperCase()
+}
+
+/**
+ * Ekstrak singkatan jenis surat dari nomor surat (misal "012.08/ST/REK/XI/2026" -> "ST")
+ */
+export function parseNomorJenis(nomorSurat) {
+  if (!nomorSurat) return ''
+  const m = String(nomorSurat).trim().match(/^\d{1,5}(?:\.\d{1,3})?\/([^/\s]+)\//)
+  return m ? m[1].trim() : ''
+}
+
+/**
+ * Ekstrak kode angka jenis surat dari nomor surat (misal "012.08/ST/REK/XI/2026" -> "08")
+ */
+export function parseNomorKodeAngka(nomorSurat) {
+  if (!nomorSurat) return ''
+  const m = String(nomorSurat).trim().match(/^\d{1,5}\.(\d{1,3})\//)
+  return m ? m[1].trim() : ''
+}
+
+/**
  * Ekstrak tahun 4 digit dari nomor surat (misal ".../XI/2026" -> 2026), fallback ke tanggal dokumen
  */
 export function parseNomorYear(nomorSurat, fallbackDateStr) {
@@ -60,26 +86,61 @@ export function parseNomorYear(nomorSurat, fallbackDateStr) {
 }
 
 /**
- * Hitung nomor urut berikutnya (MAX + 1) untuk satu Unit pada Tahun berjalan.
- * Menggabungkan seluruh dokumen (Surat Keluar sistem, Buku Agenda Manual, dan SPPD)
+ * Hitung nomor urut berikutnya (MAX + 1) secara terpisah per Jenis Surat, Unit, dan Tahun.
+ * Menggabungkan seluruh dokumen (Surat Keluar sistem, Buku Agenda Manual, Layanan Surat, dan SPPD)
  * agar tidak pernah terjadi nomor duplikat meski ada surat yang dihapus,
- * dan otomatis reset ke 001 setiap pergantian tahun.
+ * dan otomatis reset ke 001 untuk setiap jenis surat di setiap pergantian tahun.
  */
-export function getNextUnitYearlySequence(allRecords = [], unitId, targetDate = new Date()) {
+export function getNextUnitYearlySequence(allRecords = [], unitId, targetDate = new Date(), options = {}) {
+  const opts = typeof options === 'string' ? { kodeSurat: options } : (options || {})
   const dateObj = targetDate instanceof Date && !isNaN(targetDate.getTime())
     ? targetDate
     : new Date(targetDate || Date.now())
   const targetYear = dateObj.getFullYear()
 
+  const isTargetHr = Boolean(opts.isFormulirHR)
+  const targetJenis = normalizeJenisKey(isTargetHr ? (opts.singkatanForm || opts.kodeSurat) : opts.kodeSurat)
+  const targetKodeAngka = String(isTargetHr ? (opts.kodeForm || opts.kodeNomor || '') : (opts.kodeNomor || '')).trim()
+  const targetUnitKode = String(opts.unitKode || '').trim().toUpperCase()
+
   let maxUrut = 0
   for (const rec of allRecords) {
     if (!rec || !rec.nomorSurat) continue
-    // Abaikan Formulir HR jika sedang menghitung unit selain kepegawaian
-    if (rec.isFormulirHR && unitId !== 'kep') continue
-    if (rec.unitId && unitId && rec.unitId !== unitId) continue
+
+    const parts = String(rec.nomorSurat).trim().split('/')
+    const recIsHr = Boolean(rec.isFormulirHR) || (parts.length === 6 && String(parts[3] || '').toUpperCase() === 'KEP')
+
+    // Formulir HR dan Surat Keluar/SPPD tidak pernah bercampur
+    if (isTargetHr !== recIsHr) continue
+
+    if (!isTargetHr) {
+      if (rec.unitId && unitId) {
+        if (rec.unitId !== unitId) continue
+      } else if (!rec.unitId && targetUnitKode && parts.length >= 3) {
+        if (String(parts[2] || '').trim().toUpperCase() !== targetUnitKode) continue
+      }
+    }
 
     const recYear = parseNomorYear(rec.nomorSurat, rec.tanggal || rec.createdAt)
     if (recYear !== targetYear) continue
+
+    // Pisahkan urutan per jenis surat terdaftar
+    if (targetJenis) {
+      const recJenisFromNo = normalizeJenisKey(parseNomorJenis(rec.nomorSurat))
+      const recJenisFromField = normalizeJenisKey(
+        recIsHr
+          ? (rec.singkatanForm || rec.kodeSurat)
+          : ((rec.type === 'SPPD' || rec.isSPPD) ? 'SPPD' : rec.kodeSurat)
+      )
+      const effectiveRecJenis = recJenisFromNo || recJenisFromField
+      if (effectiveRecJenis) {
+        if (effectiveRecJenis !== targetJenis) continue
+      } else if (targetKodeAngka) {
+        if (parseNomorKodeAngka(rec.nomorSurat) !== targetKodeAngka) continue
+      } else {
+        continue
+      }
+    }
 
     const urut = parseNomorUrut(rec.nomorSurat)
     if (urut > maxUrut) maxUrut = urut
@@ -99,8 +160,18 @@ export function generateNomorSuratKeluar({ noUrut, kodeSurat, unitKode, date = n
   const year = dateObj.getFullYear()
   const urut = padNumber(noUrut)
 
-  const mdStore = useMasterDataStore()
-  const suratConfig = mdStore.kodeSurat.find(k => k.singkatan === kodeSurat)
+  let kodeList = KODE_SURAT_LIST
+  try {
+    const mdStore = useMasterDataStore()
+    if (Array.isArray(mdStore?.kodeSurat) && mdStore.kodeSurat.length > 0) {
+      kodeList = mdStore.kodeSurat
+    }
+  } catch {
+    kodeList = KODE_SURAT_LIST
+  }
+
+  const targetKey = normalizeJenisKey(kodeSurat)
+  const suratConfig = kodeList.find(k => normalizeJenisKey(k.singkatan) === targetKey)
   const kodeNomor = suratConfig ? suratConfig.kodeNomor : '00'
   const singkatan = suratConfig ? suratConfig.singkatan : kodeSurat
 

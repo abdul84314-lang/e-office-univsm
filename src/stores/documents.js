@@ -8,6 +8,7 @@ import {
 import { getUnitKode } from '../composables/useKopSurat.js'
 import { gasGet, gasPost } from '../api/gasClient.js'
 import { useSppdStore } from './sppd.js'
+import { useLayananSuratStore } from './layananSurat.js'
 import { generateSecureToken } from '../utils/security.js'
 import {
   SWR_KEYS,
@@ -53,28 +54,41 @@ export const useDocumentsStore = defineStore('documents', () => {
     [...agendaManual.value].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
   )
 
-  /** Gabungkan semua record bernomor (Surat Keluar + Agenda Manual + SPPD) untuk hitung max+1 anti-dobel */
+  /** Gabungkan semua record bernomor (Surat Keluar + Agenda Manual + SPPD + Layanan Surat) untuk hitung max+1 anti-dobel */
   function getAllNumberedRecords() {
     let sppdRecords = []
+    let layananRecords = []
     try {
       const sppdStore = useSppdStore()
       sppdRecords = sppdStore.sppdList || []
     } catch {}
-    return [...documents.value, ...agendaManual.value, ...sppdRecords]
+    try {
+      const layananStore = useLayananSuratStore()
+      layananRecords = (layananStore.requests || []).filter(r => r && r.nomorSurat)
+    } catch {}
+    return [...documents.value, ...agendaManual.value, ...sppdRecords, ...layananRecords]
   }
 
   function previewNextNomorSurat({ unitId, kodeSurat, date = new Date() }) {
-    const noUrut = getNextUnitYearlySequence(getAllNumberedRecords(), unitId, date)
+    const unitKode = getUnitKode(unitId)
+    const noUrut = getNextUnitYearlySequence(getAllNumberedRecords(), unitId, date, {
+      kodeSurat,
+      unitKode,
+    })
     return generateNomorSuratKeluar({
       noUrut,
       kodeSurat,
-      unitKode: getUnitKode(unitId),
+      unitKode,
       date,
     })
   }
 
   function previewNextNomorHR({ kodeForm, singkatanForm, kategori, date = new Date() }) {
-    const noUrut = getNextUnitYearlySequence(getAllNumberedRecords(), 'kep', date)
+    const noUrut = getNextUnitYearlySequence(getAllNumberedRecords(), 'kep', date, {
+      isFormulirHR: true,
+      singkatanForm,
+      kodeForm,
+    })
     return generateNomorFormulirHR({
       noUrut,
       kodeForm,

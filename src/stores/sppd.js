@@ -51,10 +51,15 @@ export const useSppdStore = defineStore('sppd', () => {
       const docStore = useDocumentsStore()
       allDocs = [...allDocs, ...(docStore.documents || []), ...(docStore.agendaManual || [])]
     } catch {}
-    const noUrut = getNextUnitYearlySequence(allDocs, unitId, date)
+    const unitKode = getUnitKode(unitId)
+    const noUrut = getNextUnitYearlySequence(allDocs, unitId, date, {
+      kodeSurat: 'SPPD',
+      kodeNomor: '12',
+      unitKode,
+    })
     return generateNomorSppd({
       noUrut,
-      unitKode: getUnitKode(unitId),
+      unitKode,
       date,
     })
   }

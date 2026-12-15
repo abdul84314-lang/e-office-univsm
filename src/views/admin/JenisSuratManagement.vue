@@ -59,7 +59,7 @@ function confirmDelete(kode) {
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-xl font-bold text-gray-900">Manajemen Jenis Surat</h1>
-        <p class="text-sm text-gray-500 mt-0.5">Kelola kode angka dan singkatan untuk format penomoran surat otomatis.</p>
+        <p class="text-sm text-gray-500 mt-0.5">Kelola kode angka dan singkatan untuk format penomoran surat otomatis. Setiap jenis surat terdaftar memiliki urutan nomor terpisah (dimulai dari 001 per unit per tahun).</p>
       </div>
       <button class="btn-primary" @click="openAddModal">
         + Tambah Jenis Surat

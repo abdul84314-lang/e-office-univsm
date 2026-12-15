@@ -24,13 +24,13 @@ export const LAYANAN_SPECIAL_STATUSES = {
 }
 
 export const JENIS_PERMOHONAN_OPTIONS = [
-  { label: 'Surat Pengantar Jafung / LLDIKTI', kodeSurat: 'SP' },
+  { label: 'Surat Pengantar Jafung / LLDIKTI', kodeSurat: 'Speng' },
   { label: 'Surat Tugas', kodeSurat: 'ST' },
   { label: 'Surat Keputusan', kodeSurat: 'SK' },
-  { label: 'Surat Keterangan', kodeSurat: 'Ket' },
-  { label: 'Surat Rekomendasi', kodeSurat: 'Rekom' },
-  { label: 'Surat Pengantar Umum', kodeSurat: 'SP' },
-  { label: 'Surat Undangan / Kerjasama', kodeSurat: 'Und' },
+  { label: 'Surat Keterangan', kodeSurat: 'SKet' },
+  { label: 'Surat Rekomendasi', kodeSurat: 'SR' },
+  { label: 'Surat Pengantar Umum', kodeSurat: 'Speng' },
+  { label: 'Surat Undangan / Kerjasama', kodeSurat: 'SU' },
   { label: 'Lainnya (Manual)', kodeSurat: 'ST' },
 ]
 

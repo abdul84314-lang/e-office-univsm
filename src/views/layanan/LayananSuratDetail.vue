@@ -48,7 +48,7 @@ const isSekretariat = computed(() =>
 const isPimpinan = computed(() => auth.isPimpinan || auth.isAdmin)
 
 // Local editable action fields
-const kodeSurat = ref('SP')
+const kodeSurat = ref('Speng')
 const unitSurat = ref('rektor')
 const nomorSurat = ref('')
 const butuhTelaah = ref(false)
@@ -75,7 +75,7 @@ const layananVerifyUrl = computed(() => {
 
 watch(req, (val) => {
   if (val) {
-    kodeSurat.value = val.kodeSurat || 'SP'
+    kodeSurat.value = val.kodeSurat || 'Speng'
     nomorSurat.value = val.nomorSurat || ''
     butuhTelaah.value = Boolean(val.butuhTelaah)
     penelaahLabel.value = val.penelaahLabel || 'Senat Universitas'
@@ -121,7 +121,7 @@ function copyTrackingLink() {
 function generateSopNomor() {
   nomorSurat.value = docStore.previewNextNomorSurat({
     unitId: unitSurat.value || 'rektor',
-    kodeSurat: kodeSurat.value || 'SP',
+    kodeSurat: kodeSurat.value || 'Speng',
     date: new Date(),
   })
 }
@@ -211,7 +211,7 @@ async function generateKeSuratKeluar() {
     const newDoc = await docStore.createDocument({
       linkedRequestId: req.value.id,
       judul: req.value.perihal,
-      kodeSurat: kodeSurat.value || req.value.kodeSurat || 'SP',
+      kodeSurat: kodeSurat.value || req.value.kodeSurat || 'Speng',
       unitId: unitSurat.value || 'rektor',
       sifatTujuan: 'eksternal',
       penandatanganId: rektorUser?.id || '',
