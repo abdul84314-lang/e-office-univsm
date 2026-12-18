@@ -52,17 +52,20 @@ async function handleTestNotification() {
   isTesting.value = true
   testResult.value = null
   try {
+    const testConfig = {
+      emailEnabled: form.value.emailEnabled,
+      emailSenderName: form.value.emailSenderName,
+      waEnabled: form.value.waMode === 'gateway' || form.value.waMode === 'hybrid',
+      waProvider: form.value.waProvider,
+      waApiUrl: form.value.waApiUrl,
+    }
+    if (form.value.waApiToken && String(form.value.waApiToken).trim()) {
+      testConfig.waApiToken = String(form.value.waApiToken).trim()
+    }
     const res = await gasPost('test_notification', {
       email: testEmail.value.trim(),
       phone: normalizeWaPhone(testPhone.value),
-      config: {
-        emailEnabled: form.value.emailEnabled,
-        emailSenderName: form.value.emailSenderName,
-        waEnabled: (form.value.waMode === 'gateway' || form.value.waMode === 'hybrid') && Boolean(form.value.waApiToken),
-        waProvider: form.value.waProvider,
-        waApiUrl: form.value.waApiUrl,
-        waApiToken: form.value.waApiToken,
-      }
+      config: testConfig,
     })
     testResult.value = res
   } catch (e) {

@@ -397,6 +397,9 @@ export function buildLayananStatusWaText(req, stageLabel, trackingLink, note = '
  */
 export async function dispatchNotification({ recipients = [], subject, htmlBody, waText, docId, category }) {
   const settingsStore = useSettingsStore()
+  if (!settingsStore.hasFetchedFromServer) {
+    await settingsStore.fetchSettings().catch(() => {})
+  }
   const cfg = settingsStore.settings || {}
 
   const cleanRecipients = recipients
@@ -417,14 +420,15 @@ export async function dispatchNotification({ recipients = [], subject, htmlBody,
   }
 
   const sendEmail = cfg.emailEnabled !== false
-  const sendWaGateway = (cfg.waMode === 'gateway' || cfg.waMode === 'hybrid') && Boolean(cfg.hasWaApiToken || cfg.waApiToken)
+  // Token Fonnte disimpan aman di ScriptProperties server GAS v8, sehingga browser tidak boleh memblokir pengiriman hanya karena flag lokal hasWaApiToken belum terisi.
+  const sendWaGateway = cfg.waMode !== 'manual'
 
   if (!sendEmail && !sendWaGateway) {
     return {
       success: true,
       emailSentCount: 0,
       waSentCount: 0,
-      message: 'Email dimatikan & Token WA Gateway belum diisi. Gunakan tombol Kirim Cepat WA di bawah.',
+      message: 'Email dimatikan & mode WA diatur manual. Gunakan tombol Kirim WA di bawah.',
       recipients: cleanRecipients,
     }
   }

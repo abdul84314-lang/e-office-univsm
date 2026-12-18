@@ -196,6 +196,29 @@ const outgoingRecipients = computed(() => {
   return list
 })
 
+const signedRecipients = computed(() => {
+  const merged = [...outgoingRecipients.value]
+  const creator = auth.users.find(u => u.id === doc.value?.createdBy)
+  if (creator && (creator.email || creator.phone)) {
+    const cEmail = String(creator.email || '').trim().toLowerCase()
+    const cPhone = String(creator.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62')
+    const exists = merged.some(r => {
+      const rEmail = String(r.email || '').trim().toLowerCase()
+      const rPhone = String(r.phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62')
+      return (cEmail && rEmail && cEmail === rEmail) || (cPhone && rPhone && cPhone === rPhone)
+    })
+    if (!exists) {
+      merged.push({
+        name: creator.name,
+        jabatan: creator.jabatan || 'Pembuat Surat',
+        email: creator.email || '',
+        phone: creator.phone || '',
+      })
+    }
+  }
+  return merged
+})
+
 const notifSending = ref(false)
 const notifStatus = ref(null)
 const copiedPublicSuratLink = ref(false)
@@ -228,7 +251,7 @@ const stageNotifLabel = computed(() => {
 const activeRecipientsForStage = computed(() => {
   if (!doc.value) return []
   if (doc.value.status === 'selesai') {
-    return outgoingRecipients.value
+    return signedRecipients.value
   }
   if (doc.value.status === 'menunggu_tte') {
     const signer = auth.users.find(u => u.id === doc.value.penandatanganId)
@@ -366,8 +389,8 @@ async function handleQrPlacerConfirm({ stampedBase64 }) {
     await docStore.signDocument(doc.value.id, auth.currentUser, targetSignerObj.value, extraData)
     showQrPlacerModal.value = false
     placerPdfBase64.value = ''
-    if (outgoingRecipients.value.length > 0) {
-      triggerStageNotif(doc.value, 'Surat Resmi E-Office UNIVSM (TTE QR)', outgoingRecipients.value)
+    if (signedRecipients.value.length > 0) {
+      triggerStageNotif(doc.value, 'Surat Resmi E-Office UNIVSM (TTE QR)', signedRecipients.value)
     }
   } finally {
     isProcessingBsre.value = false
@@ -415,8 +438,8 @@ const handleUploadBsreFinal = async (e) => {
       if (doc.value?.driveFileId) extraData.driveFileId = doc.value.driveFileId
 
       await docStore.signDocument(doc.value.id, auth.currentUser, auth.currentUser, extraData)
-      if (outgoingRecipients.value.length > 0) {
-        triggerStageNotif(doc.value, 'Surat Resmi Tersertifikasi BSrE', outgoingRecipients.value)
+      if (signedRecipients.value.length > 0) {
+        triggerStageNotif(doc.value, 'Surat Resmi Tersertifikasi BSrE', signedRecipients.value)
       }
     } finally {
       isUploadingBsreFinal.value = false
@@ -466,8 +489,8 @@ const submitBsreApiSign = async () => {
     showBsreApiModal.value = false
     bsreForm.value.passphrase = ''
     alert('Surat berhasil ditandatangani langsung melalui API BSrE!')
-    if (outgoingRecipients.value.length > 0) {
-      triggerStageNotif(doc.value, 'Surat Resmi Tersertifikasi BSrE', outgoingRecipients.value)
+    if (signedRecipients.value.length > 0) {
+      triggerStageNotif(doc.value, 'Surat Resmi Tersertifikasi BSrE', signedRecipients.value)
     }
   } finally {
     isProcessingBsre.value = false
@@ -485,8 +508,8 @@ const handleUploadBasah = (e) => {
     const success = await docStore.updateDocument(doc.value.id, { fileBase64: b64, fileMime: file.type })
     if (success) {
       alert('Dokumen final (TTD Basah) berhasil diunggah ke Arsip Drive!')
-      if (outgoingRecipients.value.length > 0) {
-        triggerStageNotif(doc.value, 'Surat Resmi Universitas Sapta Mandiri', outgoingRecipients.value)
+      if (signedRecipients.value.length > 0) {
+        triggerStageNotif(doc.value, 'Surat Resmi Universitas Sapta Mandiri', signedRecipients.value)
       }
     }
     isUploadingBasah.value = false
@@ -550,8 +573,8 @@ const signDocBasah = async () => {
     alert(res.error)
     return
   }
-  if (outgoingRecipients.value.length > 0) {
-    triggerStageNotif(doc.value, 'Surat Resmi Universitas Sapta Mandiri', outgoingRecipients.value)
+  if (signedRecipients.value.length > 0) {
+    triggerStageNotif(doc.value, 'Surat Resmi Universitas Sapta Mandiri', signedRecipients.value)
   }
 }
 

@@ -40,6 +40,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const settings = ref(loadCached())
   const isLoading = ref(false)
   const isSaving = ref(false)
+  const hasFetchedFromServer = ref(false)
 
   if (!settings.value.appBaseUrl && typeof window !== 'undefined') {
     settings.value.appBaseUrl = window.location.origin
@@ -60,6 +61,7 @@ export const useSettingsStore = defineStore('settings', () => {
           appBaseUrl: remote.appBaseUrl || (typeof window !== 'undefined' ? window.location.origin : ''),
         }
         localStorage.setItem(STORAGE_KEY, JSON.stringify(settings.value))
+        hasFetchedFromServer.value = true
       }
     } catch {
       // Gunakan cache lokal non-rahasia
@@ -103,6 +105,7 @@ export const useSettingsStore = defineStore('settings', () => {
     settings,
     isLoading,
     isSaving,
+    hasFetchedFromServer,
     DEFAULT_SETTINGS,
     fetchSettings,
     saveSettings,

@@ -257,10 +257,39 @@ function isValidHttpsUrl(url) {
 
 function getSecretProps() {
   const props = PropertiesService.getScriptProperties();
+  let waApiUrl = props.getProperty('WA_API_URL') || '';
+  let waApiToken = props.getProperty('WA_API_TOKEN') || '';
+  let waProvider = props.getProperty('WA_PROVIDER') || '';
+
+  // Auto-migrasi fallback bila Settings sheet masih menyimpan waApiToken dari versi lama (v7)
+  if (!waApiToken) {
+    try {
+      const settingsList = readTableRaw('Settings');
+      const s = settingsList.find(function (r) { return r && r.id === 'system_settings'; }) || settingsList[0];
+      if (s && s.waApiToken && String(s.waApiToken).trim()) {
+        waApiToken = String(s.waApiToken).trim();
+        props.setProperty('WA_API_TOKEN', waApiToken);
+        if (!waApiUrl && s.waApiUrl && isValidHttpsUrl(s.waApiUrl)) {
+          waApiUrl = s.waApiUrl.trim();
+          props.setProperty('WA_API_URL', waApiUrl);
+        }
+        if (!waProvider && s.waProvider) {
+          waProvider = String(s.waProvider);
+          props.setProperty('WA_PROVIDER', waProvider);
+        }
+        const cleaned = Object.assign({}, s);
+        delete cleaned.waApiToken;
+        delete cleaned.bsrePassword;
+        cleaned.hasWaApiToken = true;
+        handleUpdateGeneric('Settings', cleaned);
+      }
+    } catch (e) {}
+  }
+
   return {
-    waApiUrl: props.getProperty('WA_API_URL') || 'https://api.fonnte.com/send',
-    waApiToken: props.getProperty('WA_API_TOKEN') || '',
-    waProvider: props.getProperty('WA_PROVIDER') || 'fonnte',
+    waApiUrl: waApiUrl || 'https://api.fonnte.com/send',
+    waApiToken: waApiToken,
+    waProvider: waProvider || 'fonnte',
     bsreApiUrl: props.getProperty('BSRE_API_URL') || '',
     bsreUsername: props.getProperty('BSRE_USERNAME') || '',
     bsrePassword: props.getProperty('BSRE_PASSWORD') || '',
@@ -912,10 +941,10 @@ function sendWaViaGateway(phone, message, secrets) {
   return { sent: ok, code: code, reason: reason };
 }
 
-function handleSendNotification(payload, session) {
+function handleSendNotification(payload, session, overrideSecrets) {
   const recipients = (payload.recipients || []).slice(0, 30); // Batasi maks 30 penerima per request
   const cfg = payload.config || {};
-  const secrets = getSecretProps();
+  const secrets = overrideSecrets || getSecretProps();
   const subject = String(payload.subject || 'Notifikasi E-Office UNIVSM').substring(0, 200);
   const htmlBody = String(payload.htmlBody || '<p>Anda memiliki pembaruan dokumen di E-Office UNIVSM.</p>');
   const waText = String(payload.waText || subject);
@@ -924,6 +953,10 @@ function handleSendNotification(payload, session) {
   let emailSentCount = 0;
   let waSentCount = 0;
   const errors = [];
+
+  if (cfg.waEnabled && !secrets.waApiToken) {
+    errors.push('Token WA Gateway belum tersimpan di server GAS (isi ulang token Fonnte di menu Pengaturan Notifikasi).');
+  }
 
   for (let i = 0; i < recipients.length; i++) {
     const r = recipients[i];
@@ -963,7 +996,7 @@ function handleSendNotification(payload, session) {
   if (cfg.waEnabled && secrets.waApiToken) {
     msgParts.push('WA Gateway terkirim: ' + waSentCount);
   } else {
-    msgParts.push('WA Gateway belum aktif (gunakan tombol Kirim WA)');
+    msgParts.push('WA Gateway belum aktif (Token belum tersimpan di server GAS / mode manual)');
   }
   if (errors.length) msgParts.push('Catatan: ' + errors.join('; '));
 
@@ -980,17 +1013,28 @@ function handleTestNotification(payload, session) {
   if (session.role !== 'super_admin' && session.role !== 'admin') {
     return jsonResponse({ success: false, error: 'Hanya Admin yang dapat melakukan uji coba notifikasi.' });
   }
+  const secrets = getSecretProps();
+  const cfg = payload.config || {};
+  if (cfg.waApiToken && String(cfg.waApiToken).trim()) {
+    secrets.waApiToken = String(cfg.waApiToken).trim();
+  }
+  if (cfg.waApiUrl && isValidHttpsUrl(cfg.waApiUrl)) {
+    secrets.waApiUrl = cfg.waApiUrl.trim();
+  }
+  if (cfg.waProvider) {
+    secrets.waProvider = String(cfg.waProvider);
+  }
   const recips = [{ name: 'Admin Uji Coba', email: payload.email || '', phone: payload.phone || '' }];
   return handleSendNotification({
     docId: 'TEST',
     recipients: recips,
-    config: payload.config || {},
+    config: cfg,
     subject: '[Uji Coba] Koneksi Notifikasi E-Office UNIVSM v8 Berhasil',
     htmlBody: '<div style="font-family:Arial,sans-serif;padding:16px;border:1px solid #d1fae5;background:#ecfdf5;border-radius:8px;">' +
               '<h3 style="color:#065f46;margin-top:0;">Notifikasi E-Office UNIVSM v8 (Hardened) Aktif!</h3>' +
               '<p>Pengiriman email &amp; keamanan server telah terverifikasi dengan baik.</p></div>',
     waText: '*UJI COBA E-OFFICE UNIVSM v8*\nKoneksi notifikasi WhatsApp Gateway berhasil terhubung dengan aman!'
-  }, session);
+  }, session, secrets);
 }
 
 // ============================================================================

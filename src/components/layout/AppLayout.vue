@@ -5,6 +5,7 @@ import { useDocumentsStore } from '../../stores/documents.js'
 import { useSppdStore } from '../../stores/sppd.js'
 import { useSuratMasukStore } from '../../stores/suratMasuk.js'
 import { useLayananSuratStore } from '../../stores/layananSurat.js'
+import { useSettingsStore } from '../../stores/settings.js'
 import { usePlatform } from '../../composables/usePlatform.js'
 import { useSyncStatus, subscribeCrossTabSync } from '../../composables/useSyncStatus.js'
 import AppSidebar from './AppSidebar.vue'
@@ -16,6 +17,7 @@ const docStore = useDocumentsStore()
 const sppdStore = useSppdStore()
 const smStore = useSuratMasukStore()
 const layananStore = useLayananSuratStore()
+const settingsStore = useSettingsStore()
 const platform = usePlatform()
 const { pendingWrites, lastSavedLabel, syncError, shouldSkipBackgroundPull } = useSyncStatus()
 
@@ -41,6 +43,7 @@ function handleVisibilityOrFocus() {
 }
 
 onMounted(() => {
+  settingsStore.fetchSettings()
   refreshAll({ silent: false })
   pollTimer = setInterval(() => {
     if (typeof document === 'undefined' || (document.visibilityState === 'visible' && !shouldSkipBackgroundPull())) {
