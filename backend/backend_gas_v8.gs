@@ -149,6 +149,7 @@ function verifyPassword(plain, stored) {
 
 function createSession(user) {
   const token = 'ses_' + generateRandomHex();
+  const now = Date.now();
   const sessionObj = {
     id: user.id,
     name: user.name,
@@ -156,7 +157,8 @@ function createSession(user) {
     role: user.role,
     unitId: user.unitId,
     sppdRole: user.sppdRole || 'staf',
-    createdAt: Date.now()
+    createdAt: now,
+    lastActiveAt: now
   };
   CacheService.getScriptCache().put('SESSION_' + token, JSON.stringify(sessionObj), SESSION_TTL_SEC);
   return token;
@@ -164,10 +166,19 @@ function createSession(user) {
 
 function requireSession(token) {
   if (!token || typeof token !== 'string') return null;
-  const raw = CacheService.getScriptCache().get('SESSION_' + token);
+  const cache = CacheService.getScriptCache();
+  const key = 'SESSION_' + token;
+  const raw = cache.get(key);
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const sessionObj = JSON.parse(raw);
+    const now = Date.now();
+    // Sliding session: perpanjang masa aktif 6 jam bila pengguna aktif >= 10 menit
+    if (!sessionObj.lastActiveAt || (now - Number(sessionObj.lastActiveAt) > 600000)) {
+      sessionObj.lastActiveAt = now;
+      cache.put(key, JSON.stringify(sessionObj), SESSION_TTL_SEC);
+    }
+    return sessionObj;
   } catch (e) {
     return null;
   }
@@ -451,7 +462,13 @@ function handleDeleteDataAuth(tableName, payload, session) {
     return jsonResponse({ success: false, error: 'Akses ditolak: hanya Admin/Sekretariat yang dapat menghapus permohonan layanan.' });
   }
 
-  if (tableName === 'Documents' && session.role !== 'super_admin' && session.role !== 'admin') {
+  const canManageAllDocs =
+    session.role === 'super_admin' ||
+    session.role === 'admin' ||
+    session.role === 'pimpinan' ||
+    session.sppdRole === 'rektor';
+
+  if (tableName === 'Documents' && !canManageAllDocs) {
     const docs = readTableRaw('Documents');
     const target = docs.find(function (d) { return d.id == payload.id; });
     if (target && target.createdBy != session.id) {
@@ -1104,8 +1121,16 @@ function handleSignBsre(payload, session) {
 function assertValidPdfBytes(bytes) {
   if (!bytes || bytes.length < 5) throw new Error('File PDF tidak valid.');
   if (bytes.length > MAX_PDF_BYTES) throw new Error('Ukuran file PDF melebihi batas 10 MB.');
-  // Cek magic bytes %PDF- (37, 80, 68, 70, 45)
-  if (bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70 || bytes[4] !== 45) {
+  // Cek magic bytes %PDF- (37, 80, 68, 70, 45) dalam 1024 byte pertama (ISO 32000)
+  const limit = Math.min(bytes.length - 4, 1024);
+  let found = false;
+  for (let i = 0; i < limit; i++) {
+    if (bytes[i] === 37 && bytes[i + 1] === 80 && bytes[i + 2] === 68 && bytes[i + 3] === 70 && bytes[i + 4] === 45) {
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
     throw new Error('File ditolak: header biner bukan dokumen PDF yang sah.');
   }
 }
@@ -1125,7 +1150,10 @@ function isFileInArchiveFolder(file) {
   const archiveFolderId = getOrCreateArchiveFolder().getId();
   const parents = file.getParents();
   while (parents.hasNext()) {
-    if (parents.next().getId() === archiveFolderId) return true;
+    const parent = parents.next();
+    if (parent.getId() === archiveFolderId || parent.getName() === 'Arsip E-Office UNIVSM') {
+      return true;
+    }
   }
   return false;
 }
@@ -1221,12 +1249,12 @@ function handleSaveGeneric(tableName, recordData) {
   const rowData = [
     sanitizeCell(recordData.id),
     sanitizeCell(docType),
-    sanitizeCell(chunks[0] || ''),
-    sanitizeCell(chunks[1] || ''),
-    sanitizeCell(chunks[2] || ''),
-    sanitizeCell(chunks[3] || ''),
-    sanitizeCell(chunks[4] || ''),
-    sanitizeCell(chunks[5] || '')
+    chunks[0] || '',
+    chunks[1] || '',
+    chunks[2] || '',
+    chunks[3] || '',
+    chunks[4] || '',
+    chunks[5] || ''
   ];
 
   const nextRow = sheet.getLastRow() + 1;
@@ -1257,12 +1285,12 @@ function handleUpdateGeneric(tableName, recordData) {
     range.setValues([[
       sanitizeCell(recordData.id),
       sanitizeCell(docType),
-      sanitizeCell(chunks[0] || ''),
-      sanitizeCell(chunks[1] || ''),
-      sanitizeCell(chunks[2] || ''),
-      sanitizeCell(chunks[3] || ''),
-      sanitizeCell(chunks[4] || ''),
-      sanitizeCell(chunks[5] || '')
+      chunks[0] || '',
+      chunks[1] || '',
+      chunks[2] || '',
+      chunks[3] || '',
+      chunks[4] || '',
+      chunks[5] || ''
     ]]);
     return jsonResponse({ success: true, id: recordData.id, document: recordData });
   }

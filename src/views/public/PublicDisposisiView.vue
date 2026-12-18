@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useSuratMasukStore } from '../../stores/suratMasuk.js'
+import { useAuthStore } from '../../stores/auth.js'
 import { gasGet, gasPost } from '../../api/gasClient.js'
 import LembarDisposisiView from '../../components/common/LembarDisposisiView.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
@@ -9,6 +10,7 @@ import { formatIndonesianDate, getSifatLabel } from '../../composables/useNotifi
 
 const route = useRoute()
 const smStore = useSuratMasukStore()
+const auth = useAuthStore()
 
 const docId = computed(() => route.params.id)
 const tokenParam = computed(() => String(route.query.t || '').trim())
@@ -39,8 +41,8 @@ onMounted(async () => {
       publicDoc.value = res.document
     } else if (res && res.unauthorized) {
       tokenRejected.value = true
-    } else {
-      // Fallback kompatibilitas sementara jika GAS v8 belum di-deploy
+    } else if (auth.isAuthenticated) {
+      // Fallback internal hanya jika pengguna memang sedang login
       await smStore.fetchSuratMasuk()
       publicDoc.value = smStore.documents.find(d => d.id === docId.value) || null
     }
@@ -102,8 +104,12 @@ async function handleSubmitTindakLanjut() {
 
     if (res && res.success && res.document) {
       publicDoc.value = res.document
-    } else {
-      // Fallback jika GAS v8 belum di-deploy
+      submitSuccess.value = true
+      catatanSelesai.value = ''
+    } else if (res && res.error) {
+      alert(res.error)
+      return
+    } else if (auth.isAuthenticated) {
       await smStore.selesaikanSurat(doc.value.id, catatanSelesai.value.trim(), null, pelaporNama.value.trim())
       publicDoc.value = {
         ...doc.value,
@@ -114,9 +120,12 @@ async function handleSubmitTindakLanjut() {
           tanggal: new Date().toISOString(),
         },
       }
+      submitSuccess.value = true
+      catatanSelesai.value = ''
+    } else {
+      alert('Gagal mengirim laporan tindak lanjut ke server.')
+      return
     }
-    submitSuccess.value = true
-    catatanSelesai.value = ''
   } finally {
     isSubmitting.value = false
   }

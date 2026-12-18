@@ -20,6 +20,21 @@ function buildGetCacheKey(action, params = {}) {
   return `GET:${action}:${JSON.stringify(entries)}`;
 }
 
+let lastAuthExpiredEventAt = 0;
+
+function handleAuthExpired(message) {
+  recentReadCache.clear();
+  setSessionToken('');
+  try { localStorage.removeItem('eoffice_user'); } catch {}
+  const now = Date.now();
+  if (typeof window !== 'undefined' && now - lastAuthExpiredEventAt > 3000) {
+    lastAuthExpiredEventAt = now;
+    window.dispatchEvent(new CustomEvent('eoffice:auth-expired', {
+      detail: { message: message || 'Sesi login telah berakhir. Silakan masuk kembali.' }
+    }));
+  }
+}
+
 export function getSessionToken() {
   try {
     return localStorage.getItem(SESSION_TOKEN_KEY) || '';
@@ -90,9 +105,7 @@ export async function gasPost(action, payload = {}) {
       }
 
       if (data && data.authExpired) {
-        recentReadCache.clear();
-        setSessionToken('');
-        try { localStorage.removeItem('eoffice_user'); } catch {}
+        handleAuthExpired(data.error);
       } else if (isReadTable && data && data.success) {
         recentReadCache.set(readKey, { at: Date.now(), data });
       }
@@ -147,7 +160,9 @@ export async function gasGet(action, params = {}) {
         cache: 'no-store',
       });
       const data = await response.json();
-      if (useDedup && data && data.success) {
+      if (data && data.authExpired && !params.skipAuth) {
+        handleAuthExpired(data.error);
+      } else if (useDedup && data && data.success) {
         recentReadCache.set(cacheKey, { at: Date.now(), data });
       }
       return data;

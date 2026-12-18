@@ -49,9 +49,10 @@ export async function validatePdfFile(file) {
   }
 
   try {
-    const headerBuf = await file.slice(0, 5).arrayBuffer()
+    const scanLen = Math.min(file.size, 1024)
+    const headerBuf = await file.slice(0, scanLen).arrayBuffer()
     const headerStr = new TextDecoder('ascii').decode(headerBuf)
-    if (headerStr !== '%PDF-') {
+    if (!headerStr.includes('%PDF-')) {
       return { valid: false, error: 'Isi file bukan dokumen PDF yang valid (header biner ditolak).' }
     }
   } catch {

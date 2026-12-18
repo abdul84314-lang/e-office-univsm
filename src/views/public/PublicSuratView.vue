@@ -2,12 +2,14 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useDocumentsStore } from '../../stores/documents.js'
+import { useAuthStore } from '../../stores/auth.js'
 import { gasGet } from '../../api/gasClient.js'
 import DocumentKop from '../../components/common/DocumentKop.vue'
 import TteBlock from '../../components/common/TteBlock.vue'
 
 const route = useRoute()
 const docStore = useDocumentsStore()
+const auth = useAuthStore()
 
 const docId = computed(() => route.params.id)
 const tokenParam = computed(() => String(route.query.t || '').trim())
@@ -32,7 +34,7 @@ onMounted(async () => {
       publicDoc.value = res.document
     } else if (res && res.unauthorized) {
       tokenRejected.value = true
-    } else {
+    } else if (auth.isAuthenticated) {
       await docStore.fetchDocuments()
       publicDoc.value = docStore.documents.find(d => d.id === docId.value) || null
     }

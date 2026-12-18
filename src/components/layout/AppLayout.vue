@@ -1,6 +1,7 @@
 ﻿<script setup>
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '../../stores/auth.js'
 import { useDocumentsStore } from '../../stores/documents.js'
 import { useSppdStore } from '../../stores/sppd.js'
 import { useSuratMasukStore } from '../../stores/suratMasuk.js'
@@ -13,6 +14,8 @@ import AppHeader from './AppHeader.vue'
 import AppBottomNav from './AppBottomNav.vue'
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 const docStore = useDocumentsStore()
 const sppdStore = useSppdStore()
 const smStore = useSuratMasukStore()
@@ -42,6 +45,17 @@ function handleVisibilityOrFocus() {
   }
 }
 
+let authExpiredHandled = false
+function onAuthExpired(ev) {
+  if (authExpiredHandled) return
+  authExpiredHandled = true
+  if (pollTimer) clearInterval(pollTimer)
+  auth.currentUser = null
+  const msg = ev?.detail?.message || 'Sesi login Anda telah berakhir. Silakan masuk kembali.'
+  alert(msg)
+  router.push('/login')
+}
+
 onMounted(() => {
   settingsStore.fetchSettings()
   refreshAll({ silent: false })
@@ -56,6 +70,7 @@ onMounted(() => {
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('focus', handleVisibilityOrFocus)
+    window.addEventListener('eoffice:auth-expired', onAuthExpired)
   }
   unsubCrossTab = subscribeCrossTabSync(() => {
     setTimeout(() => refreshAll({ silent: true }), 1200)
@@ -69,6 +84,7 @@ onBeforeUnmount(() => {
   }
   if (typeof window !== 'undefined') {
     window.removeEventListener('focus', handleVisibilityOrFocus)
+    window.removeEventListener('eoffice:auth-expired', onAuthExpired)
   }
   unsubCrossTab()
 })
